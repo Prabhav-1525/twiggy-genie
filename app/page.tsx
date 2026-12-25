@@ -1,0 +1,789 @@
+"use client";
+import { useEffect, useState, useRef } from "react";
+import {
+  Sparkles,
+  MapPin,
+  ShoppingBag,
+  Mic,
+  ArrowUp,
+  Clock3,
+  UserRound,
+  Plus,
+  Minus,
+  History,
+  Volume2,
+  Leaf,
+  ArrowRight,
+  Flame,
+  IndianRupee,
+  Check,
+  X,
+  RotateCcw,
+} from "lucide-react";
+const initial = {
+  city: "Bengaluru",
+  diet: "veg",
+  budget: 500,
+  address: "City centre",
+  allergens: [],
+};
+const cities = ["Bengaluru", "Mumbai", "Delhi", "Hyderabad", "Chennai", "Pune"];
+function Bowl() {
+  return (
+    <svg className="bowl" viewBox="0 0 300 215" aria-hidden>
+      <ellipse
+        cx="155"
+        cy="193"
+        rx="100"
+        ry="10"
+        fill="#ab421f"
+        opacity=".15"
+      />
+      <g stroke="#48291a" strokeWidth="6" strokeLinecap="round">
+        <path d="M145 135L235 16M163 137L269 32" />
+      </g>
+      <ellipse cx="146" cy="119" rx="114" ry="32" fill="#89342a" />
+      <g stroke="#264e37" strokeWidth="3" fill="#7aaa48">
+        <path d="M88 130Q8 65 46 53Q63 47 75 68Q80 28 101 50L112 103Z" />
+        <path d="M191 125Q191 70 217 81Q246 42 257 72Q260 90 228 127Z" />
+      </g>
+      <g stroke="#bb6b13" strokeWidth="3" fill="#ffbe3b">
+        {Array.from({ length: 10 }, (_, i) => (
+          <path
+            key={i}
+            d={
+              "M" +
+              (63 + i * 9) +
+              " 125q5 -" +
+              (70 + (i % 3) * 8) +
+              " 73 -14l8 18Z"
+            }
+          />
+        ))}
+      </g>
+      <g transform="rotate(-18 123 86)">
+        <ellipse
+          cx="121"
+          cy="86"
+          rx="44"
+          ry="34"
+          fill="#fffceb"
+          stroke="#623828"
+          strokeWidth="3"
+        />
+        <circle cx="121" cy="87" r="20" fill="#ff9d10" />
+        <path
+          d="M108 84q2 -9 11 -10"
+          stroke="white"
+          strokeWidth="4"
+          fill="none"
+          strokeLinecap="round"
+        />
+      </g>
+      <g fill="#f45028" stroke="#80351b" strokeWidth="2">
+        <circle cx="64" cy="105" r="16" />
+        <circle cx="205" cy="108" r="15" />
+      </g>
+      <path
+        d="M30 118Q143 141 262 118Q244 191 146 197Q52 193 30 118"
+        fill="#fff8e4"
+        stroke="#492b1f"
+        strokeWidth="4"
+      />
+      <path
+        d="M42 140Q149 167 249 140"
+        fill="none"
+        stroke="#ff632f"
+        strokeWidth="9"
+      />
+      <path
+        d="M122 167q6 -8 12 0m24 0q6 -8 12 0m-32 5q8 10 16 0"
+        stroke="#48291a"
+        strokeWidth="4"
+        fill="none"
+        strokeLinecap="round"
+      />
+      <path
+        fill="#fff"
+        d="M22 19l6 14 13 5-13 5-6 14-5-14-13-5 13-5zM273 127l5 13 13 4-13 4-5 13-4-13-13-4 13-4z"
+      />
+    </svg>
+  );
+}
+export default function Page() {
+  const [token, T] = useState(""),
+    [p, P] = useState<any>(initial),
+    [cart, C] = useState<any>({ items: [], total: 0 }),
+    [msgs, M] = useState<any[]>([]),
+    [msg, Q] = useState(""),
+    [busy, B] = useState(false),
+    [modal, D] = useState(""),
+    [error, E] = useState(""),
+    [orders, O] = useState<any[]>([]),
+    [live, L] = useState<any>(),
+    [trace, F] = useState<string[]>([]);
+  const [group, G] = useState(""),
+    [shared, S] = useState<any>();
+  const end = useRef<HTMLDivElement>(null);
+  async function api(
+    path: string,
+    body?: any,
+    method = body ? "POST" : "GET",
+    key = token,
+  ) {
+    const res = await fetch("/api/" + path, {
+      method,
+      headers: {
+        authorization: "Bearer " + key,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) {
+      if (res.status === 401) logout();
+      throw Error((await res.json()).error || "Please sign in again");
+    }
+    return res.json();
+  }
+  function logout() {
+    G("");
+    S(null);
+    location.hash = "";
+    localStorage.removeItem("twiggy");
+    T("");
+    P(initial);
+    M([]);
+    C({ items: [], total: 0 });
+    L(null);
+    D("");
+    O([]);
+  }
+  async function init(key: string) {
+    const profile = await api("profile", undefined, "GET", key);
+    P(profile);
+    C(await api("cart", undefined, "GET", key));
+    T(key);
+    localStorage.setItem("twiggy", key);
+    D("");
+    E("");
+    if (location.hash.startsWith("#join=")) {
+      G(location.hash.slice(6));
+      D("Group cart");
+    }
+    const history = await api("orders", undefined, "GET", key);
+    O(history);
+    L(history[0]);
+  }
+  useEffect(() => {
+    const k = localStorage.getItem("twiggy");
+    if (k) init(k).catch(() => logout());
+  }, []);
+  useEffect(() => {
+    end.current?.scrollIntoView({ behavior: "smooth" });
+  }, [msgs, trace]);
+  const id = live?.order_id || live?.id;
+  useEffect(() => {
+    if (!token || !id) return;
+    const abort = new AbortController();
+    stream(
+      "orders/" + id + "/events",
+      undefined,
+      (d: any) => L(d),
+      abort.signal,
+    ).catch(() => {});
+    return () => abort.abort();
+  }, [id, token]);
+  async function stream(
+    path: string,
+    body: any,
+    receive: (v: any) => void,
+    signal?: AbortSignal,
+  ) {
+    const res = await fetch("/api/" + path, {
+      signal,
+      method: body ? "POST" : "GET",
+      headers: {
+        authorization: "Bearer " + token,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) throw Error("Please refresh and try again.");
+    const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader();
+    let buf = "";
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += value;
+      const lines = buf.split("\n");
+      buf = lines.pop()!;
+      for (const line of lines)
+        if (line.trim()) receive(JSON.parse(line.replace(/^data: /, "")));
+    }
+  }
+  async function send(text: string) {
+    if (!text.trim() || busy) return;
+    B(true);
+    E("");
+    Q("");
+    F([]);
+    D("");
+    M((old) => (text === "new chat" ? [] : [...old, { me: true, text }]));
+    const tools: string[] = [];
+    try {
+      await stream("chat", { message: text }, (d) => {
+        if (d.tool) {
+          tools.push(d.tool + " · " + d.ms + " ms");
+          F([...tools]);
+        }
+        if (d.text) {
+          M((old) => [...old, { ...d, tools }]);
+          if (d.order) L(d.order);
+        }
+      });
+      C(await api("cart"));
+    } catch (e: any) {
+      E(e.message);
+    } finally {
+      B(false);
+      F([]);
+    }
+  }
+  async function login(path: string, data: any) {
+    B(true);
+    try {
+      await init((await api(path, data)).token);
+    } catch (e: any) {
+      E(e.message);
+    } finally {
+      B(false);
+    }
+  }
+  async function change(i: any, n: number) {
+    try {
+      C(await api("cart/items", { dish_id: i.id, quantity: n, action: "set" }));
+      M((old) => old.map((x) => ({ ...x, confirm: false })));
+    } catch (e: any) {
+      E(e.message);
+    }
+  }
+  async function groupSync(dish_id?: string) {
+    try {
+      const data = await api("group/" + group, { dish_id });
+      S(data);
+      if (data.host) C(data.cart);
+    } catch (e: any) {
+      E(e.message);
+      G("");
+      S(null);
+      location.hash = "";
+    }
+  }
+  useEffect(() => {
+    if (!token || !group) return;
+    groupSync();
+    const timer = setInterval(() => groupSync(), 5000);
+    return () => clearInterval(timer);
+  }, [group, token]);
+  async function invite() {
+    if (!group) {
+      const { id } = await api("group", {});
+      G(id);
+    }
+    D("Group cart");
+  }
+  function voice() {
+    const Speech =
+      (window as any).SpeechRecognition ||
+      (window as any).webkitSpeechRecognition;
+    if (!Speech) return E("Voice input unavailable. Use the text field.");
+    const r = new Speech();
+    r.lang = "en-IN";
+    r.onresult = (e: any) => Q(e.results[0][0].transcript);
+    r.onerror = () => E("Microphone unavailable");
+    r.start();
+  }
+  const brand = (
+    <strong className="brand">
+      <i>
+        <Sparkles size={22} />
+      </i>
+      Twiggy <em>Genie</em>
+    </strong>
+  );
+  const warning = error && (
+    <button className="warning" onClick={() => E("")}>
+      {error} <X size={15} />
+    </button>
+  );
+  const form = (
+    <form
+      onSubmit={async (e) => {
+        e.preventDefault();
+        const f = new FormData(e.currentTarget);
+        const data = {
+          ...Object.fromEntries(f),
+          budget: Number(f.get("budget")),
+          allergens: f.getAll("allergens"),
+        };
+        if (modal === "Preferences") {
+          try {
+            await api("profile", data, "PATCH");
+            await init(token);
+            send("new chat");
+          } catch (err: any) {
+            E(err.message);
+          }
+        } else login(modal === "Sign in" ? "auth/login" : "auth/signup", data);
+      }}
+    >
+      {modal !== "Preferences" && (
+        <>
+          <label>
+            Email
+            <input name="email" type="email" required />
+          </label>
+          <label>
+            Password
+            <input name="password" type="password" required minLength={8} />
+          </label>
+        </>
+      )}
+      {modal !== "Sign in" && (
+        <>
+          <div className="split">
+            <label>
+              City
+              <select name="city" defaultValue={p.city}>
+                {cities.map((x) => (
+                  <option key={x}>{x}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Diet
+              <select name="diet" defaultValue={p.diet}>
+                {["veg", "jain", "eggetarian", "nonveg"].map((x) => (
+                  <option key={x}>{x}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <label>
+            Delivery address
+            <input name="address" defaultValue={p.address} required />
+          </label>
+          <label>
+            Default budget (₹)
+            <input
+              name="budget"
+              type="number"
+              min="1"
+              defaultValue={p.budget}
+              required
+            />
+          </label>
+          Allergens
+          <div className="chips">
+            {[
+              "peanut",
+              "tree_nut",
+              "dairy",
+              "gluten",
+              "soy",
+              "egg",
+              "shellfish",
+            ].map((a) => (
+              <label key={a}>
+                <input
+                  type="checkbox"
+                  name="allergens"
+                  value={a}
+                  defaultChecked={p.allergens.includes(a)}
+                />
+                {a.replace("_", " ")}
+              </label>
+            ))}
+          </div>
+          {token && (
+            <small>Saving preferences clears your cart and chat.</small>
+          )}
+        </>
+      )}
+      <button className="primary" disabled={busy}>
+        {token ? "Save changes" : modal}
+      </button>
+    </form>
+  );
+  const bag = (
+    <aside>
+      <h3>
+        <ShoppingBag />
+        Your cart <small>{cart.items.length}</small>
+      </h3>
+      {!cart.items.length ? (
+        <div className="empty">
+          <ShoppingBag size={44} strokeWidth={1.2} />
+          <b>Your cart is empty</b>
+          <small>Ask Genie for a recommendation to get started.</small>
+        </div>
+      ) : (
+        <>
+          {cart.items.map((i: any) => (
+            <div className="item" key={i.id}>
+              <b>{i.name}</b>
+              <small>{i.restaurant}</small>
+              <div className="row">
+                ₹{i.price * i.quantity}
+                <div className="step">
+                  <button
+                    disabled={busy}
+                    onClick={() => change(i, i.quantity - 1)}
+                  >
+                    <Minus />
+                  </button>
+                  {i.quantity}
+                  <button
+                    disabled={busy}
+                    onClick={() => change(i, i.quantity + 1)}
+                  >
+                    <Plus />
+                  </button>
+                </div>
+              </div>
+            </div>
+          ))}
+          <p className="row">
+            Delivery estimate <b>{cart.eta} min</b>
+          </p>
+          <h3 className="row">
+            Total <span>₹{cart.total}</span>
+          </h3>
+          {cart.above_budget && <p>Above your ₹{p.budget} budget</p>}
+          <button
+            disabled={busy}
+            className="primary"
+            onClick={() => send("Preview order")}
+          >
+            Preview order <ArrowRight />
+          </button>
+        </>
+      )}
+      {(group || cart.items.length > 0) && (
+        <button onClick={invite}>Group cart ↗</button>
+      )}
+      <footer>
+        <Leaf size={18} /> {p.diet} · ₹{p.budget} budget
+        <br />
+        {p.allergens.map((x: string) => "No " + x).join(" · ")}
+        <small>
+          Allergy filters use menu labels. Cross-contact information is
+          unavailable.
+        </small>
+      </footer>
+    </aside>
+  );
+  return (
+    <>
+      <header>
+        {brand}
+        {token ? (
+          <>
+            <button onClick={() => D("Preferences")}>
+              <MapPin />
+              {p.city}
+            </button>
+            <span />
+            <button
+              title="Orders"
+              onClick={async () => {
+                O(await api("orders"));
+                D("Order history");
+              }}
+            >
+              <History />
+              <span>Orders</span>
+            </button>
+            <button title="Preferences" onClick={() => D("Preferences")}>
+              <UserRound />
+            </button>
+            <button className="mobile" onClick={() => D("Cart")}>
+              <ShoppingBag />
+              {cart.items.length}
+            </button>
+          </>
+        ) : (
+          <button onClick={() => D("Sign in")}>
+            Sign in <ArrowRight />
+          </button>
+        )}
+      </header>
+      {!token ? (
+        <main className="landing">
+          <section>
+            <div className="hero">
+              <Bowl />
+              <b>YOUR PERSONAL FOOD ASSISTANT</b>
+              <h1>
+                Good food is
+                <br />
+                one chat away.
+              </h1>
+              <p>
+                Tell Genie what you’re craving. Find a meal that fits your
+                taste, time and budget.
+              </p>
+              <div className="chips">
+                <button
+                  className="primary"
+                  disabled={busy}
+                  onClick={() => login("eval/token", initial)}
+                >
+                  Try the demo <ArrowRight />
+                </button>
+                <button onClick={() => D("Create account")}>
+                  Create account
+                </button>
+              </div>
+            </div>
+            {!modal && warning}
+          </section>
+        </main>
+      ) : (
+        <main>
+          <section className="chat">
+            <div className="row">
+              <h3>
+                <Sparkles />
+                Genie chat
+              </h3>
+              <button onClick={() => send("new chat")}>
+                <Plus />
+                New chat
+              </button>
+            </div>
+            <div className="feed">
+              {!msgs.length && (
+                <>
+                  <div className="hero">
+                    <Bowl />
+                    <b>THE GENIE KITCHEN</b>
+                    <h1>
+                      What are you
+                      <br />
+                      craving today?
+                    </h1>
+                    <p>I’ll check your diet, budget and delivery time.</p>
+                  </div>
+                  <h4>Try asking Genie</h4>
+                  <div className="chips">
+                    {[
+                      "Spicy under ₹300",
+                      "Ready in 30 minutes",
+                      "Dessert under ₹200",
+                      new Date().getHours() < 11
+                        ? "South Indian breakfast"
+                        : "Biryani for dinner",
+                      ...(orders.length ? ["My usual"] : []),
+                    ].map((x, i) => (
+                      <button key={x} onClick={() => send(x)}>
+                        {
+                          [
+                            <Flame key="a" />,
+                            <Clock3 key="b" />,
+                            <IndianRupee key="c" />,
+                            <Sparkles key="d" />,
+                            <RotateCcw key="e" />,
+                          ][i]
+                        }
+                        {x}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
+              {msgs.map((m, i) => (
+                <article key={i} className={m.me ? "me" : ""}>
+                  {!m.me && (
+                    <b>
+                      <Sparkles size={15} /> Genie{" "}
+                      <button
+                        title="Read aloud"
+                        onClick={() =>
+                          window.speechSynthesis?.speak(
+                            new SpeechSynthesisUtterance(m.text),
+                          )
+                        }
+                      >
+                        <Volume2 size={15} />
+                      </button>
+                    </b>
+                  )}
+                  {m.tools?.length > 0 && (
+                    <details>
+                      <summary>{m.tools.length} tool calls</summary>
+                      {m.tools.join(" → ")}
+                    </details>
+                  )}
+                  <p>{m.text}</p>
+                  {m.options?.map((o: any, j: number) => (
+                    <div className="option" key={o.id}>
+                      <div>
+                        <b>{o.name}</b>
+                        <small>
+                          {o.restaurant} · ★ {o.rating} · {o.eta} min
+                        </small>
+                        <small>
+                          {o.veg_type} · Spice {o.spice_level}/5 · ₹{o.price}
+                        </small>
+                      </div>
+                      {i === msgs.length - 1 && (
+                        <button onClick={() => send("option " + (j + 1))}>
+                          <Plus />
+                          Add
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                  {m.confirm && i === msgs.length - 1 && (
+                    <div className="chips">
+                      <button className="primary" onClick={() => send("Yes")}>
+                        <Check />
+                        Yes, confirm
+                      </button>
+                      <button onClick={() => send("No")}>No thanks</button>
+                    </div>
+                  )}
+                </article>
+              ))}
+              {busy && <small>{trace.at(-1) || "Genie is thinking…"}</small>}
+              <div ref={end} />
+            </div>
+            {live && (
+              <div className="tracking">
+                <Clock3 />
+                {live.status.replaceAll("_", " ")}
+                {["PLACED", "ACCEPTED"].includes(live.status) && (
+                  <button onClick={() => send("Cancel order")}>
+                    Cancel order
+                  </button>
+                )}
+              </div>
+            )}
+            {!modal && warning}
+            <form
+              className="composer"
+              onSubmit={(e) => {
+                e.preventDefault();
+                send(msg);
+              }}
+            >
+              <input
+                aria-label="Message Genie"
+                placeholder="Ask Genie for anything delicious…"
+                value={msg}
+                onChange={(e) => Q(e.target.value)}
+              />
+              <button type="button" title="Dictate" onClick={voice}>
+                <Mic />
+              </button>
+              <button
+                className="primary"
+                aria-label="Send"
+                disabled={busy || !msg.trim()}
+              >
+                <ArrowUp />
+              </button>
+            </form>
+          </section>
+          {bag}
+        </main>
+      )}
+      {modal && (
+        <div className="shade">
+          <div className="modal">
+            <div className="row">
+              <h2>{modal}</h2>
+              <button
+                onClick={() => {
+                  D("");
+                  E("");
+                }}
+              >
+                <X />
+              </button>
+            </div>
+            {warning}
+            {modal === "Group cart" ? (
+              <>
+                <p>
+                  Share this link with friends in your city. Anyone with it can
+                  add dishes for 30 minutes. Only the host can check out.
+                  Editing the host cart outside this window closes the group.
+                </p>
+                {group && (
+                  <input
+                    readOnly
+                    style={{ width: "100%" }}
+                    onFocus={(e) => e.target.select()}
+                    value={location.origin + "/#join=" + group}
+                  />
+                )}
+                {shared && (
+                  <>
+                    <h3>Group total ₹{shared.cart.total}</h3>
+                    {shared.cart.items.map((i: any) => (
+                      <small key={i.id}>
+                        {i.quantity} × {i.name}
+                      </small>
+                    ))}
+                    {Object.entries(shared.contributions).map(([name, v]) => (
+                      <p key={name}>
+                        {name} added ₹{String(v)}
+                      </p>
+                    ))}
+                    <h4>Add from the menu</h4>
+                    {!shared.dishes.length && (
+                      <p>No matches. Check your diet and city.</p>
+                    )}
+                    {shared.dishes.map((d: any) => (
+                      <button key={d.id} onClick={() => groupSync(d.id)}>
+                        <Plus />
+                        {d.name} · ₹{d.price}
+                      </button>
+                    ))}
+                  </>
+                )}
+              </>
+            ) : modal === "Cart" ? (
+              bag
+            ) : modal === "Order history" ? (
+              orders.length ? (
+                orders.map((o) => (
+                  <div key={o.id} className="item">
+                    <b>
+                      {o.status} · ₹{o.summary.total}
+                    </b>
+                    <p>
+                      {o.summary.items
+                        .map((i: any) => i.name + " × " + i.quantity)
+                        .join(", ")}
+                    </p>
+                    <small>{new Date(o.created).toLocaleString()}</small>
+                  </div>
+                ))
+              ) : (
+                "No orders yet."
+              )
+            ) : (
+              form
+            )}
+            {modal === "Preferences" && (
+              <button onClick={logout}>Sign out</button>
+            )}
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

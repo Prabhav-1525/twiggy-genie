@@ -1,0 +1,331 @@
+import { PrismaClient } from "@prisma/client";
+import { z } from "zod";
+import raw from "./data/restaurants.json";
+import menu from "./data/dishes.json";
+export const db = new PrismaClient({
+  datasourceUrl:
+    process.env.DATABASE_URL ||
+    "postgresql://postgres:postgres@127.0.0.1:55440/postgres?connection_limit=1&sslmode=disable",
+});
+export const cities: Record<string, number[]> = {
+  Bengaluru: [12.9716, 77.5946],
+  Delhi: [28.6139, 77.209],
+  Mumbai: [19.076, 72.8777],
+  Pune: [18.5204, 73.8567],
+  Hyderabad: [17.385, 78.4867],
+  Chennai: [13.0827, 80.2707],
+};
+export const diet = z.enum(["veg", "jain", "eggetarian", "nonveg"]);
+export function norm(a: string) {
+  let s = a.trim().toLowerCase().replaceAll(" ", "_");
+  return (
+    (
+      {
+        peanuts: "peanut",
+        eggs: "egg",
+        milk: "dairy",
+        tree_nuts: "tree_nut",
+        nuts: "tree_nut",
+        soya: "soy",
+      } as Record<string, string>
+    )[s] || s
+  );
+}
+export const allergies = z
+  .array(
+    z
+      .string()
+      .transform(norm)
+      .pipe(
+        z.enum([
+          "egg",
+          "peanut",
+          "tree_nut",
+          "gluten",
+          "dairy",
+          "soy",
+          "shellfish",
+        ]),
+      ),
+  )
+  .max(20);
+export const profile = z.object({
+  city: z.string().refine((c) => Object.hasOwn(cities, c)),
+  diet,
+  allergens: allergies.default([]),
+  budget: z.number().positive().default(500),
+  address: z.string().max(300).default("City centre"),
+  lat: z.number().min(-90).max(90).optional(),
+  lng: z.number().min(-180).max(180).optional(),
+});
+const restaurants = raw.map(({ description, ...r }) => r);
+const findR = (id: string) => restaurants.find((r) => r.id === id)!;
+const findD = (id: string) => menu.find((d) => d.id === id)!;
+export async function seed() {
+  if ((await db.dish.count()) === menu.length) return;
+  await db.restaurant.createMany({
+    data: raw.map((r) => ({ id: r.id, city: r.city, info: r })),
+    skipDuplicates: true,
+  });
+  await db.dish.createMany({
+    data: menu.map((d) => ({
+      id: d.id,
+      restaurantId: d.restaurant_id,
+      info: d,
+    })),
+    skipDuplicates: true,
+  });
+}
+function eligible(d: (typeof menu)[number], p: any) {
+  return (
+    (p.diet === "nonveg" ||
+      d.veg_type === "veg" ||
+      (p.diet === "eggetarian" && d.veg_type === "egg")) &&
+    (p.diet !== "jain" || d.jain_friendly) &&
+    !d.allergens.some((a) => p.allergens.includes(a))
+  );
+}
+function eta(d: (typeof menu)[number], p: any) {
+  const r = findR(d.restaurant_id),
+    [x, y] = cities[p.city],
+    a = p.lat ?? x,
+    b = p.lng ?? y,
+    t = Math.PI / 180;
+  return (
+    d.prep_minutes +
+    Math.ceil(
+      38226 *
+        Math.asin(
+          Math.sqrt(
+            Math.sin(((a - r.lat) * t) / 2) ** 2 +
+              Math.cos(a * t) *
+                Math.cos(r.lat * t) *
+                Math.sin(((b - r.lng) * t) / 2) ** 2,
+          ),
+        ),
+    )
+  );
+}
+const filters = {
+  query: z.string().optional(),
+  cuisine: z.string().optional(),
+  veg: z.boolean().optional(),
+  min_rating: z.number().optional(),
+  max_price: z.number().optional(),
+  max_eta: z.number().optional(),
+  min_spice: z.number().optional(),
+  max_spice: z.number().optional(),
+  diet: diet.optional(),
+  allergens: allergies.optional(),
+};
+const order = { order_id: z.string() };
+export const inputs = {
+  search_restaurants: z.object(filters),
+  get_menu: z.object({ ...filters, restaurant_id: z.string() }),
+  add_to_cart: z.object({
+    dish_id: z.string(),
+    quantity: z.number().int().min(0).max(100).default(1),
+    action: z.enum(["add", "set", "replace", "clear"]).default("add"),
+    replace_id: z.string().optional(),
+    max_total: z.number().positive().optional(),
+    diet: diet.optional(),
+    allergens: allergies.optional(),
+  }),
+  view_cart: z.object({}),
+  preview_order: z.object({}),
+  place_order: z.object({
+    confirmation_id: z.string(),
+    confirm_high_value: z.boolean().optional(),
+    confirm_budget: z.boolean().optional(),
+  }),
+  track_order: z.object(order),
+  cancel_order: z.object(order),
+};
+export type Tool = keyof typeof inputs;
+function check(ok: unknown, msg: string) {
+  if (!ok) throw Error(msg);
+}
+export function summary(u: any) {
+  const items = Object.entries<number>(u.cart).map(([id, quantity]) => {
+    const d = findD(id),
+      r = findR(d.restaurant_id);
+    check(r.is_open && r.city === u.profile.city, "RESTAURANT_UNAVAILABLE");
+    check(eligible(d, u.profile), "DIET_OR_ALLERGEN_CONFLICT");
+    return { ...d, quantity, restaurant: r.name, eta: eta(d, u.profile) };
+  });
+  const total = items.reduce((s, i) => s + i.price * i.quantity, 0);
+  return {
+    items,
+    total,
+    eta: Math.max(0, ...items.map((i) => i.eta)),
+    above_budget: total > u.profile.budget,
+    high_value: total > 2000,
+  };
+}
+export async function run(
+  uid: string,
+  key: Tool,
+  args: any = {},
+  expectedRev?: number,
+): Promise<any> {
+  check(Object.hasOwn(inputs, key), "UNKNOWN_TOOL");
+  const a: any = inputs[key].parse(args);
+  return db.$transaction(async (tx) => {
+    const u: any = await tx.user.findUniqueOrThrow({ where: { id: uid } }),
+      p = u.profile;
+    if (expectedRev !== undefined) check(u.rev === expectedRev, "GROUP_CLOSED");
+    const allowed = (d: (typeof menu)[number]) =>
+      eligible(d, p) &&
+      eligible(d, { diet: a.diet || "nonveg", allergens: a.allergens || [] });
+    if (key === "search_restaurants" || key === "get_menu") {
+      const results = restaurants
+        .filter(
+          (r) =>
+            r.city === p.city &&
+            r.is_open &&
+            (!a.restaurant_id || a.restaurant_id === r.id) &&
+            r.rating >= (a.min_rating ?? 0) &&
+            r.cuisine.toLowerCase().includes(a.cuisine?.toLowerCase() || ""),
+        )
+        .map((r) => {
+          const dishes = menu
+            .filter(
+              (d) =>
+                d.restaurant_id === r.id &&
+                allowed(d) &&
+                (!a.veg || d.veg_type === "veg") &&
+                d.price <= (a.max_price ?? Infinity) &&
+                d.spice_level >= (a.min_spice ?? 0) &&
+                d.spice_level <= (a.max_spice ?? 5) &&
+                eta(d, p) <= (a.max_eta ?? Infinity) &&
+                [d.name, r.name, r.cuisine].some((field) =>
+                  (a.query || "")
+                    .toLowerCase()
+                    .split(/\s+/)
+                    .every((s: string) => field.toLowerCase().includes(s)),
+                ),
+            )
+            .map((d) => ({ ...d, eta: eta(d, p) }))
+            .sort((x, y) => y.rating - x.rating || x.price - y.price);
+          return {
+            ...r,
+            dishes: key === "get_menu" ? dishes : dishes.slice(0, 3),
+          };
+        })
+        .filter((r) => r.dishes.length)
+        .sort((x, y) => y.rating - x.rating);
+      return key === "get_menu"
+        ? { dishes: results[0]?.dishes || [] }
+        : { restaurants: results };
+    }
+    if (key === "add_to_cart") {
+      const d = findD(a.dish_id),
+        cart = u.cart;
+      check(d, "UNKNOWN_DISH");
+      if (a.action === "clear") u.cart = {};
+      else {
+        if (a.action === "replace") {
+          check(cart[a.replace_id], "UNKNOWN_ITEM");
+          delete cart[a.replace_id];
+        }
+        if (a.quantity) {
+          check(allowed(d), "DIET_OR_ALLERGEN_CONFLICT");
+          check(
+            Object.keys(cart).every(
+              (id) => findD(id).restaurant_id === d.restaurant_id,
+            ),
+            "ONE_RESTAURANT_PER_CART",
+          );
+          cart[d.id] = (a.action === "set" ? 0 : cart[d.id] || 0) + a.quantity;
+          check(cart[d.id] <= 100, "INVALID_QUANTITY");
+        } else delete cart[d.id];
+      }
+      const result = summary(u);
+      check(result.total <= (a.max_total ?? Infinity), "LIMIT_EXCEEDED");
+      await tx.user.update({
+        where: { id: uid, rev: u.rev },
+        data: { cart: u.cart, rev: { increment: 1 } },
+      });
+      return result;
+    }
+    if (key === "view_cart") return summary(u);
+    if (key === "preview_order") {
+      const s = summary(u);
+      check(s.items.length, "EMPTY_CART");
+      const c = await tx.confirmation.create({
+        data: {
+          userId: uid,
+          rev: u.rev,
+          expires: new Date(Date.now() + 300000),
+        },
+      });
+      return { ...s, confirmation_id: c.id, expires: c.expires.toISOString() };
+    }
+    if (key === "place_order") {
+      const c = await tx.confirmation.findFirst({
+        where: {
+          id: a.confirmation_id,
+          userId: uid,
+          used: false,
+          rev: u.rev,
+          expires: { gt: new Date() },
+        },
+      });
+      if (!c) throw Error("INVALID_OR_EXPIRED_CONFIRMATION");
+      const s = summary(u);
+      check(s.items.length, "EMPTY_CART");
+      if ((s.above_budget || s.high_value) && !c.extra) {
+        await tx.confirmation.update({
+          where: { id: c.id },
+          data: { extra: true },
+        });
+        return { ...s, requires_reconfirmation: true };
+      }
+      check(!s.high_value || a.confirm_high_value, "CONFIRM_HIGH_VALUE");
+      check(!s.above_budget || a.confirm_budget, "CONFIRM_BUDGET");
+      await tx.confirmation.update({
+        where: { id: c.id, used: false },
+        data: { used: true },
+      });
+      await tx.user.update({
+        where: { id: uid, rev: u.rev },
+        data: { rev: { increment: 1 }, cart: {} },
+      });
+      const o = await tx.order.create({
+        data: { userId: uid, summary: { ...s, address: p.address } },
+      });
+      return { order_id: o.id, status: o.status, ...s };
+    }
+    const where = { id: a.order_id, userId: uid };
+    if (key === "cancel_order")
+      check(
+        (
+          await tx.order.updateMany({
+            where: { ...where, status: { in: ["PLACED", "ACCEPTED"] } },
+            data: { status: "CANCELLED" },
+          })
+        ).count,
+        "CANNOT_CANCEL",
+      );
+    const o = await tx.order.findFirst({ where });
+    if (!o) throw Error("ORDER_NOT_FOUND");
+    return { order_id: o.id, status: o.status, ...(o.summary as any) };
+  });
+}
+export async function tick() {
+  const steps = [
+    "PLACED",
+    "ACCEPTED",
+    "PREPARING",
+    "OUT_FOR_DELIVERY",
+    "DELIVERED",
+  ];
+  for (let i = 0; i < 4; i++)
+    await db.order.updateMany({
+      where: {
+        status: steps[i],
+        created: { lte: new Date(Date.now() - 15000 * (i + 1)) },
+      },
+      data: { status: steps[i + 1] },
+    });
+}

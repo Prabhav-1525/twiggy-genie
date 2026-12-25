@@ -1,0 +1,85 @@
+# Twiggy Genie
+
+Order from a catalogue of 120 restaurants and 3,000 dishes in six Indian cities. Use the web chat or connect a Streamable HTTP MCP client. All payments and deliveries are simulated.
+
+## Quick start
+
+Use Node 24, npm and a free local port 3000. From the repository root run
+
+```sh
+npm ci
+npx prisma generate
+npm run build
+npm start
+```
+
+Open http://127.0.0.1:3000. For development use `npm run dev` instead of the build and start commands. With no environment variables the app seeds embedded PostgreSQL (PGlite) under .localdb and binds to loopback. Reserve port 55440 for its local database bridge. Use this mode only on a trusted single-user development machine. Stop the server before building or running isolated suites.
+
+**Test login** — Click **Try the demo** for a fresh vegetarian Bengaluru profile with a ₹500 budget. No password required. To test returning sessions, choose Create account, supply an email and a password of at least eight characters, then sign out under Preferences and sign back in. No shared credentials are seeded.
+
+Try “Spicy under ₹300”, select a dish, say “make it two”, then review the revised total. Try “Preview order” and “Yes”. An over-budget or high-value order requires another yes. For group ordering add a dish, open Group cart and share the displayed link with a second browser signed in to the same city. The host must refresh their preview after changes.
+
+## Configuration and deployment
+
+Copy .env.example to .env for overrides. Keep .env private.
+
+- Set GOOGLE_GENERATIVE_AI_API_KEY and GEMINI_MODEL to enable Gemini tool-based intent planning through the Vercel AI SDK. Only the request text goes to the planner. Without a key the app uses a limited keyword and rules planner. Both paths use the real MCP client. Set INPUT_USD_PER_MILLION and OUTPUT_USD_PER_MILLION to your applicable rates for cost estimates.
+- For a persistent web service, provision PostgreSQL, set DATABASE_URL and a random JWT_SECRET of at least 32 characters. Use a single Node instance with HTTPS, streaming enabled and the platform PORT. Build with `npm ci && npm run build`, release with `npm run migrate`, start with `npm start`. Railway configuration is included. No public application deployment has been verified.
+- After deployment, open a private window, use the demo, preview and confirm a dish, check tracking, then run the MCP test with BASE_URL set to the HTTPS origin. Use a dedicated test environment since the tests create simulated orders.
+
+## MCP connection
+
+Get a fresh 24-hour bearer token for each test user.
+
+```sh
+curl -X POST http://127.0.0.1:3000/api/eval/token \
+  -H 'Content-Type: application/json' \
+  -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
+```
+
+The response is `{"token":"..."}`. Set MCP Inspector to Streamable HTTP, URL `http://127.0.0.1:3000/mcp` and header `Authorization: Bearer <token>`. Connect, list tools and try the sequence below. The server uses stateless HTTP POST. For another host replace the origin in both requests.
+
+| Tool | Example arguments or behavior |
+|---|---|
+| search_restaurants | `{"max_price":400,"min_rating":4,"max_eta":40}` |
+| get_menu | `{"restaurant_id":"R001"}` |
+| add_to_cart | `{"dish_id":"D0001","quantity":1}` with optional action add, set, replace or clear. Zero removes. |
+| view_cart | `{}` |
+| preview_order | `{}` returns confirmation_id. Show the user the total and wait for approval. |
+| place_order | `{"confirmation_id":"<id>"}`. If requires_reconfirmation, ask again and retry with confirm_high_value and/or confirm_budget true as applicable. |
+| track_order | `{"order_id":"<id>"}` |
+| cancel_order | `{"order_id":"<id>"}` before preparation |
+
+Supported profiles include veg, jain, eggetarian and nonveg. Allergens include peanut, tree_nut, gluten, dairy, soy, shellfish and egg. Only catalogue labels are available. This demo cannot establish food safety or cross-contact risk.
+
+## Verification and evaluation
+
+Run these independently with the app stopped, default ports and no configured hosted database or API key. The suites start their own local server.
+
+```sh
+npm run check
+npm run verify
+npm run offline
+npm run browser
+```
+
+Browser verification requires a production build and installed Edge. Set BROWSER_CHANNEL=chrome for Chrome. Against a running app use `npm test` for the SDK suite and `npm run eval` for 40 intents. BASE_URL defaults to http://127.0.0.1:3000. The eval writes results.json. Set provider pricing in the runner environment for remote runs.
+
+| Local rules planner • 40 supplied intents | Result |
+|---|---:|
+| Passed | 35/40 (87.5%) |
+| Detected constraint violations | 0 |
+| Mean successful tool calls | 2.275 |
+| Mean end-to-end latency including user setup | 27.1 ms |
+| P95 | 66 ms |
+| Model cost | $0 (no model calls) |
+
+[Recorded report](results.json). The runner checks cart and recommendation labels, specified limits, clarification, pre-approval order state and expected checkout outcomes. It uses heuristics for refusals and clarifications. It does not grade conversational quality or prove universal safety. The injection scenario references an absent name, so test.ts also checks real R007 data. IDs 5, 15, 20, 29 and 34 had no qualifying exact match at an open restaurant. These stay failed. The high-value path has a separate seven-dosa test. No hosted-model results are claimed.
+
+## Feature status and AI usage log
+
+- Implemented and locally exercised via the official MCP SDK and Edge — search, cart, confirmation, cancellation, group links, demo authentication, tool activity and mobile width. The UI streams activity events followed by the completed response.
+- Implemented with limited coverage — email signup, editable profiles, order history, SSE status, previous-order suggestions, time-based prompts, Hinglish keywords, browser dictation and read-aloud. Voice depends on browser permissions. The Gemini path, MCP Inspector, public hosting and live model costs still require verification.
+- Codex assisted with planning, schema and API design, implementation, interface illustration, tests, debugging and documentation. Source data came from the supplied Twiggy Genie v1 archive. During evaluation the MCP client closed before preview promises settled. Awaiting the result before closing fixed that failure. A second issue combined restaurant and dish search terms across fields. Search now requires all query terms in one field.
+
+See [architecture and trade-offs](ARCHITECTURE.md).

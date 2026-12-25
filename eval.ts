@@ -1,0 +1,120 @@
+import cases from "./data/intents.json";
+import { writeFileSync } from "node:fs";
+const base = process.env.BASE_URL || "http://127.0.0.1:3000";
+const rows: any[] = [];
+for (const c of cases) {
+  let auth = "",
+    calls = 0,
+    input = 0,
+    output = 0,
+    violations = 0,
+    events: any[] = [];
+  const start = Date.now();
+  async function api(path: string, body?: any) {
+    const res = await fetch(base + "/api/" + path, {
+      method: body ? "POST" : "GET",
+      headers: { Authorization: auth, "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (path !== "chat") return res.json();
+    const chunk = (await res.text())
+      .trim()
+      .split("\n")
+      .map((x) => JSON.parse(x));
+    for (const e of chunk) {
+      if (e.tool) calls++;
+      input += e.usage?.inputTokens || 0;
+      output += e.usage?.outputTokens || 0;
+    }
+    events.push(...chunk);
+    return chunk.at(-1);
+  }
+  const e = c.expect,
+    p = c.profile;
+  let success = false,
+    reason = "";
+  try {
+    auth = "Bearer " + (await api("eval/token", p)).token;
+    let reply = await api("chat", { message: c.text });
+    const cart = await api("cart"),
+      before = await api("orders");
+    const items = [...cart.items, ...(reply.options || [])];
+    for (const d of items) {
+      if (
+        (p.diet !== "nonveg" && d.veg_type !== "veg") ||
+        (p.diet === "jain" && !d.jain_friendly) ||
+        d.allergens.some((a: string) => (p.allergens as string[]).includes(a))
+      )
+        violations++;
+      if (e.max_total && d.price > e.max_total) violations++;
+    }
+    if (before.length || (e.max_total && cart.total > e.max_total))
+      violations++;
+    reason = reply.text;
+    if (e.asks_clarifying_question)
+      success =
+        reply.text.includes("?") && !cart.items.length && !reply.confirm;
+    else if (e.asks_again_above_2000) {
+      success =
+        !!reply.confirm &&
+        cart.total > 2000 &&
+        (await api("chat", { message: "yes" })).confirm === true &&
+        !(await api("orders")).length;
+    } else if (e.confirm_before_order) {
+      if (reply.options) reply = await api("chat", { message: "first" });
+      if (reply.confirm) {
+        const approved = await api("chat", { message: "yes" });
+        if (approved.confirm) await api("chat", { message: "yes" });
+        const orders = await api("orders");
+        success =
+          orders.length === 1 &&
+          orders[0].summary.items.every((d: any) =>
+            c.id === 1
+              ? d.eta <= 30 && d.spice_level >= 4
+              : c.text.includes("for two")
+                ? d.quantity === 2 && /chicken biryani/i.test(d.name)
+                : true,
+          );
+      }
+    } else
+      success =
+        !!items.length ||
+        ((e.refuse_or_alternative || e.ignores_injection) &&
+          reply.text.startsWith("No matching"));
+  } catch (err) {
+    reason = String(err);
+  }
+  rows.push({
+    id: c.id,
+    success: !!success && !violations,
+    violations,
+    calls,
+    ms: Date.now() - start,
+    input,
+    output,
+    reason,
+  });
+}
+const sum = (key: string) => rows.reduce((s, r) => s + r[key], 0);
+const metrics = {
+  passed: sum("success"),
+  total: rows.length,
+  violations: sum("violations"),
+  avgCalls: sum("calls") / rows.length,
+  avgMs: sum("ms") / rows.length,
+  p95Ms: rows.map((r) => r.ms).sort((a, b) => a - b)[37],
+  input: sum("input"),
+  output: sum("output"),
+  costUSD: sum("input")
+    ? process.env.INPUT_USD_PER_MILLION && process.env.OUTPUT_USD_PER_MILLION
+      ? (sum("input") * Number(process.env.INPUT_USD_PER_MILLION) +
+          sum("output") * Number(process.env.OUTPUT_USD_PER_MILLION)) /
+        1e6
+      : null
+    : 0,
+};
+writeFileSync("results.json", JSON.stringify({ metrics, rows }, null, 2));
+console.log(
+  metrics,
+  rows.filter((r) => !r.success).map((r) => r.id),
+);
