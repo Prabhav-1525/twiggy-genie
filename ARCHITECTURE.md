@@ -50,14 +50,14 @@ erDiagram
   }
 ```
 
-The user row holds the profile and one restaurant cart as JSON to simplify atomic revisions. Confirmation ownership is checked by application queries. Order snapshots retain price, quantity, restaurant and delivery address. Catalogue rows are seeded with their original IDs. The read path uses the immutable bundled JSON in memory for predictable filtering. A changing catalogue would require database-backed reads, price versioning and preview invalidation on changes.
+The user row holds the profile and a multi-restaurant cart as JSON to simplify atomic revisions. Confirmation ownership is checked by application queries. Order snapshots retain price, quantity, restaurant and delivery address. Catalogue rows are seeded with their original IDs. The read path uses the immutable bundled JSON in memory for predictable filtering. A changing catalogue would require database-backed reads, price versioning and preview invalidation on changes.
 
 ## Order safety
 
 1. Verify the bearer JWT. Derive ownership exclusively from its subject.
 2. Exclude descriptions before returning catalogue data. Filter against the saved profile and extra chat restrictions. Validate the full cart on each update and preview. Saved budgets trigger extra approval. A user-specified chat cap constrains selection and preview.
 3. Issue a five-minute UUID tied to user and revision. Changes to cart or profile increment that revision. A high total above ₹2,000 or saved budget requires an additional acknowledgement round.
-4. Within a transaction, revalidate the cart, conditionally consume the unused confirmation, compare the revision, clear the cart and save the order. Concurrent requests cannot both commit.
+4. Within a transaction, revalidate the cart, conditionally consume the unused confirmation, compare the revision, clear the cart and save an order per restaurant within the same transaction. The combined total determines whether an additional acknowledgement is required. A declined chat preview invalidates its revision and restores the last added dish's previous quantity when the cart snapshot still matches. Concurrent requests cannot both commit.
 5. Every three seconds advance persisted orders by age. PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED at 15-second intervals. Cancellation is conditional on the first two states. This accelerated demo clock is independent of quoted ETA.
 
 ETA uses max prep plus rounded-up great-circle travel at 20 km/h. Explicit lat/lng override city centres. The UI accepts an address label without geocoding. Availability follows is_open. Totals exclude fees and tax.

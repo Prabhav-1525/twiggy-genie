@@ -160,6 +160,7 @@ const outputs = {
     expires: z.string(),
   }),
   place_order: cart.extend({
+    orders: z.array(status).optional(),
     order_id: z.string().optional(),
     status: z.string().optional(),
     requires_reconfirmation: z.boolean().optional(),

@@ -17,6 +17,8 @@ Open http://127.0.0.1:3000. For development use `npm run dev` instead of the bui
 
 **Test login** — Click **Try the demo** for a fresh vegetarian Bengaluru profile with a ₹500 budget. No password required. To test returning sessions, choose Create account, supply an email and a password of at least eight characters, then sign out under Preferences and sign back in. No shared credentials are seeded.
 
+For a combined checkout, ask for “South Indian”, add a dish and open **Add more dishes**. Change the Restaurant dropdown to a dessert restaurant, add Gulab Jamun and preview the combined total. One approval places separate deliveries together. Declining the preview undoes the latest addition if the cart has not changed. You can also search in chat for dishes from other restaurants. Bengaluru has no biryani dishes in this dataset. Try Hyderabad for biryani.
+
 Try “Spicy under ₹300”, select a dish, say “make it two”, then review the revised total. Try “Preview order” and “Yes”. An over-budget or high-value order requires another yes. For group ordering add a dish, open Group cart and share the displayed link with a second browser signed in to the same city. The host must refresh their preview after changes.
 
 ## Configuration and deployment
@@ -50,6 +52,8 @@ The response is `{"token":"..."}`. Set MCP Inspector to Streamable HTTP, URL `ht
 | track_order | `{"order_id":"<id>"}` |
 | cancel_order | `{"order_id":"<id>"}` before preparation |
 
+For mixed carts, place_order returns an orders array with a separate order_id, subtotal and ETA per restaurant. The top-level order_id is the first delivery for compatibility. Pass individual IDs to track_order or cancel_order. Use dish_only=true to search dish names exclusively.
+
 Supported profiles include veg, jain, eggetarian and nonveg. Allergens include peanut, tree_nut, gluten, dairy, soy, shellfish and egg. Only catalogue labels are available. This demo cannot establish food safety or cross-contact risk.
 
 ## Verification and evaluation
@@ -70,8 +74,8 @@ Browser verification requires a production build and installed Edge. Set BROWSER
 | Passed | 35/40 (87.5%) |
 | Detected constraint violations | 0 |
 | Mean successful tool calls | 2.275 |
-| Mean end-to-end latency including user setup | 27.1 ms |
-| P95 | 66 ms |
+| Mean end-to-end latency including user setup | 25.75 ms |
+| P95 | 52 ms |
 | Model cost | $0 (no model calls) |
 
 [Recorded report](results.json). The runner checks cart and recommendation labels, specified limits, clarification, pre-approval order state and expected checkout outcomes. It uses heuristics for refusals and clarifications. It does not grade conversational quality or prove universal safety. The injection scenario references an absent name, so test.ts also checks real R007 data. IDs 5, 15, 20, 29 and 34 had no qualifying exact match at an open restaurant. These stay failed. The high-value path has a separate seven-dosa test. No hosted-model results are claimed.

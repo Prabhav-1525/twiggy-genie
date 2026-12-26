@@ -127,18 +127,28 @@ export default function Page() {
   const end = useRef<HTMLDivElement>(null);
   const [menu, setMenu] = useState<any[]>([]);
   const [limit, setLimit] = useState<number>();
-  async function choose(dish?: any) {
+  const [restaurants, setRestaurants] = useState<any[]>([]),
+    [restaurant, setRestaurant] = useState("");
+  async function choose(dish?: any, restaurantId?: string) {
     if (busy) return;
     B(true);
     E("");
     try {
       await stream(
         "chat",
-        { message: dish ? "add dish " + dish.id : "show menu" },
+        {
+          message: dish
+            ? "add dish " + dish.id
+            : restaurantId
+              ? "show menu " + restaurantId
+              : "show menu",
+        },
         (event) => {
           if (event.text) E(event.text);
           if (event.menu) {
             setMenu(event.menu);
+            setRestaurants(event.restaurants);
+            setRestaurant(event.restaurant_id);
             setLimit(event.limit);
             D("Add more dishes");
           }
@@ -157,9 +167,7 @@ export default function Page() {
   }
   function addButton(d: any) {
     const existing = cart.items.find((i: any) => i.id === d.id);
-    const other =
-      cart.items.length && cart.items[0].restaurant_id !== d.restaurant_id;
-    if (other) return <small>Separate order</small>;
+
     return (
       <button disabled={busy} onClick={() => choose(d)}>
         <Plus />
@@ -214,7 +222,12 @@ export default function Page() {
     }
     const history = await api("orders", undefined, "GET", key);
     O(history);
-    L(history[0]);
+    const checkout = history[0]?.summary.checkout_id;
+    L(
+      checkout
+        ? history.filter((o: any) => o.summary.checkout_id === checkout)
+        : history.slice(0, 1),
+    );
   }
   useEffect(() => {
     const k = localStorage.getItem("twiggy");
@@ -223,18 +236,40 @@ export default function Page() {
   useEffect(() => {
     end.current?.scrollIntoView({ behavior: "smooth" });
   }, [msgs, trace]);
-  const id = live?.order_id || live?.id;
+  const ids = (live || []).map((o: any) => o.order_id || o.id).join(",");
+  function updateOrder(d: any) {
+    L((prev: any[]) =>
+      prev?.map((o) => ((o.id || o.order_id) === d.order_id ? d : o)),
+    );
+  }
   useEffect(() => {
-    if (!token || !id) return;
+    if (!token || !ids) return;
     const abort = new AbortController();
-    stream(
-      "orders/" + id + "/events",
-      undefined,
-      (d: any) => L(d),
-      abort.signal,
-    ).catch(() => {});
-    return () => abort.abort();
-  }, [id, token]);
+    const list = ids.split(",");
+    if (list.length <= 4)
+      for (const id of list)
+        stream(
+          "orders/" + id + "/events",
+          undefined,
+          updateOrder,
+          abort.signal,
+        ).catch(() => {});
+    const timer =
+      list.length > 4
+        ? setInterval(async () => {
+            try {
+              const rows = await api("orders");
+              if (!abort.signal.aborted)
+                L(rows.filter((o: any) => list.includes(o.id)));
+            } catch {}
+          }, 3000)
+        : undefined;
+    return () => {
+      abort.abort();
+      clearInterval(timer);
+    };
+  }, [ids, token]);
+
   async function stream(
     path: string,
     body: any,
@@ -280,7 +315,7 @@ export default function Page() {
         }
         if (d.text) {
           M((old) => [...old, { ...d, tools }]);
-          if (d.order) L(d.order);
+          if (d.order) L(d.order.orders || [d.order]);
         }
       });
       C(await api("cart"));
@@ -691,7 +726,7 @@ export default function Page() {
                     (m.options || m.confirm) && (
                       <div className="chips">
                         <button disabled={busy} onClick={() => choose()}>
-                          More from {cart.items[0].restaurant}
+                          Browse all restaurants
                         </button>
                         {!m.confirm && (
                           <button
@@ -717,17 +752,39 @@ export default function Page() {
               {busy && <small>{trace.at(-1) || "Genie is thinking…"}</small>}
               <div ref={end} />
             </div>
-            {live && (
-              <div className="tracking">
-                <Clock3 />
-                {live.status.replaceAll("_", " ")}
-                {["PLACED", "ACCEPTED"].includes(live.status) && (
-                  <button onClick={() => send("Cancel order")}>
-                    Cancel order
-                  </button>
-                )}
+            {!!live?.length && (
+              <div style={{ maxHeight: 132, overflow: "auto" }}>
+                {live.map((o: any) => {
+                  const key = o.order_id || o.id;
+                  return (
+                    <div className="tracking" key={key}>
+                      <Clock3 />
+                      <span>
+                        {(o.summary || o).items[0].restaurant} · ₹
+                        {(o.summary || o).total}
+                      </span>
+                      <span>{o.status.replaceAll("_", " ")}</span>
+                      {["PLACED", "ACCEPTED"].includes(o.status) && (
+                        <button
+                          onClick={async () => {
+                            try {
+                              updateOrder(
+                                await api("orders/" + key + "/cancel", {}),
+                              );
+                            } catch (e: any) {
+                              E(e.message);
+                            }
+                          }}
+                        >
+                          Cancel order
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             )}
+
             {!modal && warning}
             <form
               className="composer"
@@ -774,10 +831,24 @@ export default function Page() {
             {warning}
             {modal === "Add more dishes" ? (
               <>
-                <b>{cart.items[0]?.restaurant}</b>
+                <label>
+                  Restaurant
+                  <select
+                    disabled={busy}
+                    value={restaurant}
+                    onChange={(e) => choose(undefined, e.target.value)}
+                  >
+                    {restaurants.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.name} · {r.cuisine}
+                      </option>
+                    ))}
+                  </select>
+                </label>
                 <small>
-                  One restaurant per order. Add as many dishes as you like.
+                  Check out together. Each restaurant delivers separately.
                 </small>
+
                 {limit && (
                   <p>
                     ₹{Math.max(0, limit - cart.total)} left of your ₹{limit}{" "}
@@ -860,7 +931,8 @@ export default function Page() {
                 orders.map((o) => (
                   <div key={o.id} className="item">
                     <b>
-                      {o.status} · ₹{o.summary.total}
+                      {o.summary.items[0].restaurant} · {o.status} · ₹
+                      {o.summary.total}
                     </b>
                     <p>
                       {o.summary.items

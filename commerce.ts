@@ -108,6 +108,7 @@ function eta(d: (typeof menu)[number], p: any) {
 }
 const filters = {
   query: z.string().optional(),
+  dish_only: z.boolean().optional(),
   cuisine: z.string().optional(),
   veg: z.boolean().optional(),
   min_rating: z.number().optional(),
@@ -198,11 +199,12 @@ export async function run(
                 d.spice_level >= (a.min_spice ?? 0) &&
                 d.spice_level <= (a.max_spice ?? 5) &&
                 eta(d, p) <= (a.max_eta ?? Infinity) &&
-                [d.name, r.name, r.cuisine].some((field) =>
-                  (a.query || "")
-                    .toLowerCase()
-                    .split(/\s+/)
-                    .every((s: string) => field.toLowerCase().includes(s)),
+                (a.dish_only ? [d.name] : [d.name, r.name, r.cuisine]).some(
+                  (field) =>
+                    (a.query || "")
+                      .toLowerCase()
+                      .split(/\s+/)
+                      .every((s: string) => field.toLowerCase().includes(s)),
                 ),
             )
             .map((d) => ({ ...d, eta: eta(d, p) }))
@@ -230,12 +232,7 @@ export async function run(
         }
         if (a.quantity) {
           check(allowed(d), "DIET_OR_ALLERGEN_CONFLICT");
-          check(
-            Object.keys(cart).every(
-              (id) => findD(id).restaurant_id === d.restaurant_id,
-            ),
-            "ONE_RESTAURANT_PER_CART",
-          );
+
           cart[d.id] = (a.action === "set" ? 0 : cart[d.id] || 0) + a.quantity;
           check(cart[d.id] <= 100, "INVALID_QUANTITY");
         } else delete cart[d.id];
@@ -291,10 +288,29 @@ export async function run(
         where: { id: uid, rev: u.rev },
         data: { rev: { increment: 1 }, cart: {} },
       });
-      const o = await tx.order.create({
-        data: { userId: uid, summary: { ...s, address: p.address } },
-      });
-      return { order_id: o.id, status: o.status, ...s };
+      const orders = [];
+      for (const restaurant_id of new Set(
+        s.items.map((i) => i.restaurant_id),
+      )) {
+        const items = s.items.filter((i) => i.restaurant_id === restaurant_id);
+        const sub = summary({
+          ...u,
+          cart: Object.fromEntries(items.map((i) => [i.id, i.quantity])),
+        });
+        const o = await tx.order.create({
+          data: {
+            userId: uid,
+            summary: { ...sub, address: p.address, checkout_id: c.id },
+          },
+        });
+        orders.push({ order_id: o.id, status: o.status, ...sub });
+      }
+      return {
+        order_id: orders[0].order_id,
+        status: orders[0].status,
+        orders,
+        ...s,
+      };
     }
     const where = { id: a.order_id, userId: uid };
     if (key === "cancel_order")
@@ -310,6 +326,31 @@ export async function run(
     const o = await tx.order.findFirst({ where });
     if (!o) throw Error("ORDER_NOT_FOUND");
     return { order_id: o.id, status: o.status, ...(o.summary as any) };
+  });
+}
+// A declined preview may roll back only the exact revision presented to this user.
+export async function decline(
+  uid: string,
+  id: string,
+  undo?: { id: string; quantity: number },
+) {
+  return db.$transaction(async (tx) => {
+    const c = await tx.confirmation.findFirst({
+      where: { userId: uid, id, used: false },
+    });
+    if (!c) return false;
+    const u = await tx.user.findUniqueOrThrow({ where: { id: uid } });
+    if (u.rev !== c.rev) return false;
+    const cart = { ...(u.cart as Record<string, number>) };
+    if (undo) {
+      if (undo.quantity) cart[undo.id] = undo.quantity;
+      else delete cart[undo.id];
+    }
+    const updated = await tx.user.updateMany({
+      where: { id: uid, rev: c.rev },
+      data: { cart, rev: { increment: 1 } },
+    });
+    return !!updated.count;
   });
 }
 export async function tick() {

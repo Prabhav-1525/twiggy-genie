@@ -2,7 +2,7 @@ import { generateText, tool } from "ai";
 import { google } from "@ai-sdk/google";
 import { z } from "zod";
 import { connect } from "./client";
-import { db, norm } from "./commerce";
+import { db, norm, decline } from "./commerce";
 const sessions = new Map<string, any>();
 setInterval(() => {
   for (const [id, s] of sessions)
@@ -105,15 +105,33 @@ export async function chat(
       );
     s.pending = p.confirmation_id;
     s.extra = false;
-    say(
-      p.items.map((i: any) => i.quantity + " × " + i.name).join(", ") +
-        " • ₹" +
-        p.total +
+    if (s.undo?.snapshot !== JSON.stringify(p.items)) s.undo = null;
+    const groups = [
+      ...new Set<string>(p.items.map((i: any) => i.restaurant_id)),
+    ].map((id) => {
+      const items = p.items.filter((i: any) => i.restaurant_id === id);
+      return (
+        items[0].restaurant +
         " • " +
-        p.eta +
-        " min. " +
+        items.map((i: any) => i.quantity + " × " + i.name).join(", ") +
+        " • ₹" +
+        items.reduce((sum: number, i: any) => sum + i.quantity * i.price, 0) +
+        " • " +
+        Math.max(...items.map((i: any) => i.eta)) +
+        " min"
+      );
+    });
+    say(
+      groups.join("\n") +
+        "\nTotal ₹" +
+        p.total +
+        ". " +
         (p.above_budget ? "Above your saved budget. " : "") +
-        "Place this order?",
+        (groups.length > 1
+          ? "Place all " + groups.length + " orders together?"
+          : "Place this order?") +
+        (s.undo ? " Declining will undo the last addition." : ""),
+
       { confirm: true },
     );
   };
@@ -139,17 +157,36 @@ export async function chat(
       s.pending = null;
       s.limit = undefined;
       s.options = [];
-      return say("Order placed. I’ll keep you updated.", { order: r });
+      s.menu = [];
+      s.undo = null;
+      return say(
+        r.orders.length > 1
+          ? r.orders.length + " orders placed. Track each delivery below."
+          : "Order placed. I’ll keep you updated.",
+        { order: r },
+      );
     }
+    const pending = s.pending;
     s.pending = null;
-    if (/^(no|stop|nahi|cancel)$/.test(t))
-      return say("No order placed. Your cart is saved.");
+    if (/^(no|no thanks|cancel|stop|nahi)$/.test(t)) {
+      const undone = pending && (await decline(uid, pending, s.undo));
+      const undo = s.undo;
+      s.undo = null;
+      return say(
+        undone && undo
+          ? "No order placed. I undid the last addition of " + undo.name + "."
+          : "No order placed. Your cart is unchanged.",
+      );
+    }
+
     if (t === "new chat") {
       sessions.delete(uid);
       return say("What would you like to eat?");
     }
     let q: any = parse(t);
-    const menuRequest = t === "show menu" || t === "add more dishes";
+    const restaurant = t.match(/^show menu (r\d+)$/);
+    const menuRequest =
+      !!restaurant || t === "show menu" || t === "add more dishes";
     const selected = t.match(/^add dish (d\d+)$/i);
     const pick = t.match(
       /^(?:add |choose |the |order )?(first|second|third|option \d+)(?: one)?$/,
@@ -201,6 +238,15 @@ export async function chat(
         q.query = (o.summary as any).items[0].name.split(" (")[0];
         q.action = "browse";
       } else {
+        if (
+          q.action === "cancel" &&
+          (await db.order.count({
+            where: { userId: uid, status: { in: ["PLACED", "ACCEPTED"] } },
+          })) > 1
+        )
+          return say(
+            "Which delivery should I cancel? Use Cancel order next to the restaurant.",
+          );
         const order = await invoke(
           q.action === "track" ? "track_order" : "cancel_order",
           { order_id: o.id },
@@ -229,23 +275,36 @@ export async function chat(
     const rules = { diet: s.diet, allergens: s.allergens, max_total: s.limit };
     if (menuRequest) {
       if (!last) return say("Choose a dish first to browse its restaurant.");
+      const { restaurants } = await invoke("search_restaurants", {
+        diet: s.diet,
+        allergens: s.allergens,
+        max_eta: s.eta,
+      });
+      const restaurant_id = restaurant?.[1].toUpperCase() || last.restaurant_id;
       const { dishes } = await invoke("get_menu", {
-        restaurant_id: last.restaurant_id,
+        restaurant_id,
+
         diet: s.diet,
         allergens: s.allergens,
         max_eta: s.eta,
       });
       s.menu = dishes;
-      return emit({ menu: dishes, limit: s.limit });
+      return emit({
+        menu: dishes,
+        limit: s.limit,
+        restaurant_id,
+        restaurants: restaurants.map(({ id, name, cuisine }: any) => ({
+          id,
+          name,
+          cuisine,
+        })),
+      });
     }
     if (selected) {
       const id = selected[1].toUpperCase();
       const dish = [...s.options, ...(s.menu || [])].find((d) => d.id === id);
       if (!dish) return say("Please refresh your recommendations.");
-      if (last && dish.restaurant_id !== last.restaurant_id)
-        return say(
-          "Each order is from one restaurant. Open Add more dishes for this restaurant’s menu.",
-        );
+
       if (s.limit && current.total + dish.price > s.limit)
         return say(
           "That would exceed your ₹" +
@@ -257,6 +316,12 @@ export async function chat(
         dish_id: id,
         quantity: 1,
       });
+      s.undo = {
+        id,
+        quantity: current.items.find((i: any) => i.id === id)?.quantity || 0,
+        name: dish.name,
+        snapshot: JSON.stringify(cart.items),
+      };
       return emit({ cart, limit: s.limit });
     }
     async function add(
@@ -265,13 +330,23 @@ export async function chat(
       quantity = 1,
       replace_id?: string,
     ) {
-      await invoke("add_to_cart", {
+      const cart = await invoke("add_to_cart", {
         ...rules,
         dish_id: d.id,
         action,
         quantity,
         replace_id,
       });
+      s.undo =
+        action === "add"
+          ? {
+              id: d.id,
+              quantity:
+                current.items.find((i: any) => i.id === d.id)?.quantity || 0,
+              name: d.name,
+              snapshot: JSON.stringify(cart.items),
+            }
+          : null;
       return preview();
     }
     if (pick) {
@@ -313,12 +388,18 @@ export async function chat(
     const r = await invoke("search_restaurants", {
       ...rules,
       query: q.query,
+      dish_only:
+        !!q.query &&
+        !/^(south indian|north indian|street food|chinese|desserts?|healthy|seafood|spice house \d+)$/i.test(
+          q.query,
+        ) &&
+        !(/\bfrom\b/i.test(t) && !q.query.includes("biryani")),
       max_price: s.limit ? Math.floor(s.limit / q.quantity) : undefined,
       max_eta: s.eta ?? undefined,
       min_spice: q.min_spice ?? undefined,
     });
     const options = r.restaurants
-      .filter((x: any) => !last || last.restaurant_id === x.id)
+
       .flatMap((x: any) =>
         x.dishes.map((d: any) => ({ ...d, restaurant: x.name })),
       )
@@ -327,7 +408,7 @@ export async function chat(
     if (!options.length)
       return say(
         "No matching dish is available within your restrictions" +
-          (last ? " at this restaurant" : "") +
+          (q.query ? " for “" + q.query + "” in your city" : "") +
           ". Would you like a different dish?",
       );
     if (q.action === "order" || q.quantity > 1)

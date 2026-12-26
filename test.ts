@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { connect } from "./client";
 const base = process.env.BASE_URL || "http://127.0.0.1:3000";
-async function fresh(allergens: string[] = []) {
+async function fresh(allergens: string[] = [], city = "Bengaluru") {
   const t = await (
     await fetch(base + "/api/eval/token", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        city: "Bengaluru",
+        city,
         diet: "veg",
         budget: 500,
         allergens,
@@ -20,6 +20,18 @@ assert.equal((await fetch(base + "/mcp")).status, 401);
 const a = await fresh(),
   b = await fresh(["peanut"]);
 assert.equal((await a.client.listTools()).tools.length, 8);
+const hyderabad = await fresh([], "Hyderabad");
+const matches = await hyderabad.call("search_restaurants", {
+  query: "biryani",
+  dish_only: true,
+});
+assert(matches.restaurants.length > 0);
+assert(
+  matches.restaurants.every((r: any) =>
+    r.dishes.every((d: any) => /biryani/i.test(d.name)),
+  ),
+);
+await hyderabad.client.close();
 const menu = await a.call("get_menu", { restaurant_id: "R001" });
 assert(menu.dishes.some((d: any) => d.id === "D0001"));
 const add = (quantity: number) =>

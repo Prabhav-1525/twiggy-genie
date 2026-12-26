@@ -449,3 +449,9 @@ select {
 .dishList + .primary {
   width: 100%;
 }
+article p {
+  white-space: pre-line;
+}
+.tracking {
+  flex-wrap: wrap;
+}

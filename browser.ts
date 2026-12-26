@@ -9,10 +9,27 @@ page.on("pageerror", (e) => console.warn(e.message));
 try {
   await page.goto(process.env.BASE_URL || "http://127.0.0.1:3000");
   await page.getByText("Try the demo").click();
+  async function request(text: string) {
+    await page.getByLabel("Message Genie").fill(text);
+    await page.getByLabel("Message Genie").press("Enter");
+  }
+  await request("Biryani for dinner");
+  await page.getByText(/No matching dish.*biryani/i).waitFor();
+  assert.equal(await page.locator(".option").count(), 0);
+  await request("Add Gulab Jamun");
+  await page.getByText("No thanks").click();
+  await page.getByText(/undid.*Gulab Jamun/i).waitFor();
+  await page.getByText("Your cart is empty").waitFor();
   await page.getByLabel("Message Genie").fill("South Indian");
   await page.getByLabel("Message Genie").press("Enter");
   await page.getByRole("button", { name: "Add", exact: true }).first().click();
   await page.getByText("Add more dishes", { exact: true }).click();
+  await page.locator(".modal select").selectOption("R007");
+  await page
+    .locator(".dishList")
+    .getByText(/Gulab Jamun/)
+    .first()
+    .waitFor();
   await page
     .locator(".dishList")
     .getByRole("button", { name: "Add", exact: true })
@@ -40,8 +57,14 @@ try {
   );
   if (await page.getByText("Yes, confirm").isVisible())
     await page.getByText("Yes, confirm").click();
-  await page.getByText("Cancel order", { exact: true }).click();
+  await page.locator(".tracking").nth(1).waitFor();
+  assert.equal(await page.locator(".tracking").count(), 2);
+  await page.getByText("Cancel order", { exact: true }).first().click();
   await page.getByText("CANCELLED", { exact: true }).waitFor();
+  assert.equal(
+    await page.getByText("Cancel order", { exact: true }).count(),
+    1,
+  );
   await page.setViewportSize({ width: 390, height: 812 });
   assert(
     await page.evaluate(() => document.documentElement.scrollWidth <= 390),
