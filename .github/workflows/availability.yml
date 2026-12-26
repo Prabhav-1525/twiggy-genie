@@ -1,0 +1,50 @@
+name: Submission availability
+on:
+  schedule:
+    - cron: '17 3 * 1,12 *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/availability.yml']
+permissions: {}
+jobs:
+  verify:
+    if: github.repository == 'Prabhav-1525/twiggy-genie' && !github.event.repository.private
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check app and PostgreSQL through January 31, 2027
+        run: |
+          if [[ $(date -u +%Y%m%d) -gt 20270131 ]]; then
+            echo "Submission window closed. Skipping requests."
+            exit 0
+          fi
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import { setTimeout as delay } from 'node:timers/promises';
+          async function request(path, init = {}) {
+            const res = await fetch('https://twiggy-web-production.up.railway.app' + path,
+              { ...init, redirect: 'error', signal: AbortSignal.timeout(30000) });
+            if (!res.ok) throw Error(path + ' HTTP ' + res.status);
+            return path === '/' ? res.text() : res.json();
+          }
+          for (let attempt = 1; attempt <= 2; attempt++) {
+            try {
+              assert.ok((await request('/')).toLowerCase().includes('twiggy'));
+              const profile = { city: 'Pune', diet: 'veg', allergens: [], budget: 473 };
+              const { token } = await request('/api/eval/token', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(profile)
+              });
+              assert.ok(token);
+              const saved = await request('/api/profile', { headers: { Authorization: 'Bearer ' + token } });
+              assert.equal(saved.city, profile.city);
+              assert.equal(saved.budget, profile.budget);
+              console.log('Homepage, database write and authenticated read passed');
+              break;
+            } catch (error) {
+              if (attempt === 2) throw error;
+              await delay(15000);
+            }
+          }
+          JS
