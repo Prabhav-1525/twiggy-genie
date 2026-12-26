@@ -13,7 +13,8 @@
     "check": "tsc --noEmit",
     "offline": "tsx server.ts --api --evaluate",
     "migrate": "prisma migrate deploy",
-    "eval:live": "tsx server.ts --api --live-eval"
+    "eval:live": "tsx server.ts --api --live-eval",
+    "prestart": "node prestart.mjs"
   },
   "keywords": [],
   "author": "",

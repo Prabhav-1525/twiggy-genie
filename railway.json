@@ -1,7 +1,7 @@
 {
   "build": { "buildCommand": "npm ci && npm run build" },
   "deploy": {
-    "startCommand": "npm run migrate && npm start",
+    "startCommand": "npm start",
     "healthcheckPath": "/healthz",
     "numReplicas": 1
   }
