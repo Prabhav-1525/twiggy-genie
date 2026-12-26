@@ -1,3 +1,4 @@
+import "leaflet/dist/leaflet.css";
 import "./style.css";
 export const metadata = {
   title: "Twiggy Genie • Food delivery",

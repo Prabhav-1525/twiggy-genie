@@ -7,14 +7,7 @@ export const db = new PrismaClient({
     process.env.DATABASE_URL ||
     "postgresql://postgres:postgres@127.0.0.1:55440/postgres?connection_limit=1&sslmode=disable",
 });
-export const cities: Record<string, number[]> = {
-  Bengaluru: [12.9716, 77.5946],
-  Delhi: [28.6139, 77.209],
-  Mumbai: [19.076, 72.8777],
-  Pune: [18.5204, 73.8567],
-  Hyderabad: [17.385, 78.4867],
-  Chennai: [13.0827, 80.2707],
-};
+import { cities } from "./locations";
 export const diet = z.enum(["veg", "jain", "eggetarian", "nonveg"]);
 export function norm(a: string) {
   let s = a.trim().toLowerCase().replaceAll(" ", "_");
@@ -297,13 +290,33 @@ export async function run(
           ...u,
           cart: Object.fromEntries(items.map((i) => [i.id, i.quantity])),
         });
+        const restaurant = findR(restaurant_id);
+        const delivery = {
+          city: p.city,
+          pickup: [restaurant.lat, restaurant.lng],
+          destination: [p.lat ?? cities[p.city][0], p.lng ?? cities[p.city][1]],
+          center: p.lat == null && p.lng == null,
+          name: restaurant.name,
+          address: p.address,
+        };
         const o = await tx.order.create({
           data: {
             userId: uid,
-            summary: { ...sub, address: p.address, checkout_id: c.id },
+            summary: {
+              ...sub,
+              delivery,
+              address: p.address,
+              checkout_id: c.id,
+            },
           },
         });
-        orders.push({ order_id: o.id, status: o.status, ...sub });
+        orders.push({
+          order_id: o.id,
+          status: o.status,
+          delivery,
+          created: o.created.toISOString(),
+          ...sub,
+        });
       }
       return {
         order_id: orders[0].order_id,
@@ -325,7 +338,12 @@ export async function run(
       );
     const o = await tx.order.findFirst({ where });
     if (!o) throw Error("ORDER_NOT_FOUND");
-    return { order_id: o.id, status: o.status, ...(o.summary as any) };
+    return {
+      order_id: o.id,
+      status: o.status,
+      created: o.created.toISOString(),
+      ...(o.summary as any),
+    };
   });
 }
 // A declined preview may roll back only the exact revision presented to this user.

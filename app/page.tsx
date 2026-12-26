@@ -1,4 +1,11 @@
 "use client";
+import dynamic from "next/dynamic";
+import type { Point } from "../locations";
+const DeliveryMap = dynamic(() => import("./DeliveryMap"), { ssr: false });
+const PinPicker = dynamic(
+  () => import("./DeliveryMap").then((m) => m.PinPicker),
+  { ssr: false },
+);
 import { useEffect, useState, useRef } from "react";
 import {
   Sparkles,
@@ -124,6 +131,21 @@ export default function Page() {
     [trace, F] = useState<string[]>([]);
   const [group, G] = useState(""),
     [shared, S] = useState<any>();
+  const [mapped, setMapped] = useState<any>();
+  const [pin, setPin] = useState<Point>();
+  const [pinCity, setPinCity] = useState("");
+  const [picker, setPicker] = useState(false);
+  function openMap(o?: any) {
+    setMapped(o);
+    D(o ? "Delivery map" : "Demo map");
+  }
+  useEffect(() => {
+    if (modal === "Preferences" || modal === "Create account") {
+      setPinCity(p.city);
+      setPin(p.lat != null && p.lng != null ? [p.lat, p.lng] : undefined);
+      setPicker(false);
+    }
+  }, [modal]);
   const end = useRef<HTMLDivElement>(null);
   const [menu, setMenu] = useState<any[]>([]);
   const [limit, setLimit] = useState<number>();
@@ -400,6 +422,8 @@ export default function Page() {
         const f = new FormData(e.currentTarget);
         const data = {
           ...Object.fromEntries(f),
+          lat: pin?.[0],
+          lng: pin?.[1],
           budget: Number(f.get("budget")),
           allergens: f.getAll("allergens"),
         };
@@ -431,7 +455,15 @@ export default function Page() {
           <div className="split">
             <label>
               City
-              <select name="city" defaultValue={p.city}>
+              <select
+                name="city"
+                defaultValue={p.city}
+                onChange={(e) => {
+                  setPinCity(e.target.value);
+                  setPin(undefined);
+                  setPicker(false);
+                }}
+              >
                 {cities.map((x) => (
                   <option key={x}>{x}</option>
                 ))}
@@ -450,6 +482,34 @@ export default function Page() {
             Delivery address
             <input name="address" defaultValue={p.address} required />
           </label>
+          <div>
+            <button type="button" onClick={() => setPicker(!picker)}>
+              <MapPin />
+              {picker ? "Hide map" : "Choose delivery pin"}
+            </button>
+            <small>
+              {pin
+                ? pin.map((n) => n.toFixed(4)).join(", ")
+                : "City centre pin · Address text is a label only"}
+            </small>
+            {picker && pinCity && (
+              <>
+                <small>Tap or drag within 20 km of the city centre.</small>
+                <PinPicker city={pinCity} coords={pin} onChange={setPin} />
+              </>
+            )}
+            {pin && (
+              <button
+                type="button"
+                onClick={() => {
+                  setPin(undefined);
+                  setPicker(false);
+                }}
+              >
+                Reset to city centre
+              </button>
+            )}
+          </div>
           <label>
             Default budget (₹)
             <input
@@ -764,6 +824,13 @@ export default function Page() {
                         {(o.summary || o).total}
                       </span>
                       <span>{o.status.replaceAll("_", " ")}</span>
+                      {(o.summary || o).delivery &&
+                        o.status !== "CANCELLED" && (
+                          <button onClick={() => openMap(o)}>
+                            <MapPin />
+                            Track map
+                          </button>
+                        )}
                       {["PLACED", "ACCEPTED"].includes(o.status) && (
                         <button
                           onClick={async () => {
@@ -816,7 +883,7 @@ export default function Page() {
       )}
       {modal && (
         <div className="shade">
-          <div className="modal">
+          <div className={modal.endsWith("map") ? "modal mapDialog" : "modal"}>
             <div className="row">
               <h2>{modal}</h2>
               <button
@@ -829,7 +896,25 @@ export default function Page() {
               </button>
             </div>
             {warning}
-            {modal === "Add more dishes" ? (
+            {modal === "Order history" && (
+              <button onClick={() => openMap()}>
+                <MapPin />
+                Demo map
+              </button>
+            )}
+            {modal.endsWith("map") ? (
+              <DeliveryMap
+                city={p.city}
+                order={
+                  mapped &&
+                  (live?.find(
+                    (o: any) =>
+                      (o.order_id || o.id) === (mapped.order_id || mapped.id),
+                  ) ||
+                    mapped)
+                }
+              />
+            ) : modal === "Add more dishes" ? (
               <>
                 <label>
                   Restaurant
@@ -940,6 +1025,12 @@ export default function Page() {
                         .join(", ")}
                     </p>
                     <small>{new Date(o.created).toLocaleString()}</small>
+                    {o.summary.delivery && o.status !== "CANCELLED" && (
+                      <button onClick={() => openMap(o)}>
+                        <MapPin />
+                        Track map
+                      </button>
+                    )}
                   </div>
                 ))
               ) : (

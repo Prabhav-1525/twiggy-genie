@@ -87,3 +87,9 @@ Browser verification requires a production build and installed Edge. Set BROWSER
 - Codex assisted with planning, schema and API design, implementation, interface illustration, tests, debugging and documentation. Source data came from the supplied Twiggy Genie v1 archive. During evaluation the MCP client closed before preview promises settled. Awaiting the result before closing fixed that failure. A second issue combined restaurant and dish search terms across fields. Search now requires all query terms in one field.
 
 See [architecture and trade-offs](ARCHITECTURE.md).
+
+## Delivery map
+
+Open **Orders → Demo map** to try all six cities in a 24-second simulation. For new orders, choose **Track map** next to a delivery or in order history. Each restaurant has an independent route. Orders use the accelerated 60-second clock. Replay is available after arrival. Earlier orders without location snapshots have no map.
+
+Under **Preferences → Choose delivery pin**, tap or drag within 20 km of the city centre. Addresses are labels. The default destination is the city centre. Pickup comes from the dataset. Courier motion is simulated. Leaflet loads map tiles from OpenStreetMap, which receives requests for the viewed area. Only public pickup and city-centre coordinates are used with the OSRM demo router. Custom pins and routing failures use an illustrative polyline. The courier approach is illustrative. Internet access is required for street tiles. Use dedicated map and routing services before scaling.

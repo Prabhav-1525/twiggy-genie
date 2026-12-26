@@ -9,6 +9,41 @@ page.on("pageerror", (e) => console.warn(e.message));
 try {
   await page.goto(process.env.BASE_URL || "http://127.0.0.1:3000");
   await page.getByText("Try the demo").click();
+  await page.getByTitle("Orders", { exact: true }).click();
+  await page.getByText("Demo map", { exact: true }).click();
+  await page.locator(".riderPin svg").waitFor();
+  const x = await page.locator(".riderPin").getAttribute("style");
+  await page.waitForFunction(
+    (old) => document.querySelector(".riderPin")?.getAttribute("style") !== old,
+    x,
+  );
+  if (process.env.MAP_SCREENSHOT) {
+    await page.waitForTimeout(2000);
+    await page
+      .locator(".mapDialog")
+      .screenshot({ path: "../../work/tracking.png" });
+    console.log(
+      "Tiles",
+      await page.locator(".leaflet-tile-loaded").count(),
+      await page.locator(".delivery").innerText(),
+    );
+  }
+  for (const city of [
+    "Delhi",
+    "Mumbai",
+    "Chennai",
+    "Pune",
+    "Hyderabad",
+    "Bengaluru",
+  ]) {
+    await page.getByLabel("Demo city").selectOption(city);
+    await page
+      .getByLabel("Delivery map in " + city)
+      .locator(".shopPin svg")
+      .waitFor();
+    assert.equal(await page.locator(".mapPin").count(), 3);
+  }
+  await page.locator(".modal button").first().click();
   async function request(text: string) {
     await page.getByLabel("Message Genie").fill(text);
     await page.getByLabel("Message Genie").press("Enter");
@@ -65,10 +100,21 @@ try {
     await page.getByText("Cancel order", { exact: true }).count(),
     1,
   );
+  await page.getByText("Track map").first().click();
+  await page.locator(".homePin svg").waitFor();
   await page.setViewportSize({ width: 390, height: 812 });
   assert(
     await page.evaluate(() => document.documentElement.scrollWidth <= 390),
   );
+  await page.locator(".modal button").first().click();
+  await page.getByTitle("Preferences").click();
+  await page.getByText("Choose delivery pin").click();
+  await page.locator(".pinPicker").click({ position: { x: 90, y: 80 } });
+  await page.getByText("Reset to city centre").waitFor();
+  await page.getByText("Save changes").click();
+  await page.locator(".modal").waitFor({ state: "hidden" });
+  await page.getByTitle("Preferences").click();
+  await page.getByText("Reset to city centre").waitFor();
   console.log(
     "Fresh browser demo, recommendation, checkout, cancellation and mobile width passed",
   );

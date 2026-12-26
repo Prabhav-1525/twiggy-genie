@@ -68,3 +68,7 @@ ETA uses max prep plus rounded-up great-circle travel at 20 km/h. Explicit lat/l
 - Demo tokens are stored in browser local storage. For production use hardened web sessions, revocation, distributed rate limits and quotas for the public evaluation endpoint before enabling billable inference. Use only synthetic profiles for testing.
 - Embedded PostgreSQL is for local development. A hosted database, TLS and a persistent service are required for remote evaluation. Avoid horizontally scaling without shared conversation and invite storage.
 - The local parser handles a subset of natural language. The agent can miss unstated constraints. Store important restrictions in the profile. Allergy filtering depends on provided labels. No real payments, dispatch or weather integration are included.
+
+## Tracking simulation
+
+Orders snapshot pickup, destination, city and address label inside the existing JSON summary. The client uses the persisted order creation timestamp to animate the approach, wait and delivery. Reloading a map resumes the simulation. A demo replay runs 2.5 times faster. Actual order state and cancellation eligibility remain authoritative on the backend. Route geometry is independent of the quoted ETA. OSRM is used for public centre routes only, with per-page caching and a local fallback. No courier GPS is collected.
