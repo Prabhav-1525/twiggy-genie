@@ -2,7 +2,7 @@ import { generateText, tool } from "ai";
 import { google } from "@ai-sdk/google";
 import { z } from "zod";
 import { connect } from "./client";
-import { db, norm, decline } from "./commerce";
+import { db, norm, decline, cancellable } from "./commerce";
 const sessions = new Map<string, any>();
 setInterval(() => {
   for (const [id, s] of sessions)
@@ -444,7 +444,7 @@ export async function chat(
         if (
           q.action === "cancel" &&
           (await db.order.count({
-            where: { userId: uid, status: { in: ["PLACED", "ACCEPTED"] } },
+            where: { userId: uid, ...cancellable() },
           })) > 1
         )
           return say(

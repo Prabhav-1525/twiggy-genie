@@ -10,7 +10,7 @@ import { PGLiteSocketServer } from "@electric-sql/pglite-socket";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { z } from "zod";
-import { db, inputs, profile, run, seed, tick, type Tool } from "./commerce";
+import { db, inputs, profile, run, seed, deliveryStatus, type Tool } from "./commerce";
 import { chat } from "./agent";
 const app = express(),
   port = Number(process.env.PORT || 3000),
@@ -50,6 +50,20 @@ const sign = (id: string) => ({
   token: jwt.sign({ sub: id }, secret, { expiresIn: "24h" }),
 });
 app.use(["/api", "/mcp"], express.json({ limit: "32kb" }));
+// Release pooled connections between visits so both Railway services can sleep.
+if (!local) {
+  let active = 0;
+  const release = () => db.$disconnect().catch(() => console.warn("Idle disconnect failed"));
+  let idle = setTimeout(release, 60_000);
+  app.use(["/api", "/mcp"], (_, res, next) => {
+    clearTimeout(idle);
+    active++;
+    res.once("close", () => {
+      if (--active === 0) idle = setTimeout(release, 60_000);
+    });
+    next();
+  });
+}
 const attempts = new Map<string, number>();
 setInterval(() => attempts.clear(), 60000);
 app.use("/api", (req, res, next) => {
@@ -271,11 +285,11 @@ app.patch("/api/profile", async (req, res) => {
 });
 app.get("/api/orders", async (_, res) => {
   res.json(
-    await db.order.findMany({
+    (await db.order.findMany({
       where: { userId: res.locals.uid },
       orderBy: { created: "desc" },
       take: 20,
-    }),
+    })).map(order => ({ ...order, status: deliveryStatus(order) })),
   );
 });
 app.get("/api/orders/:id/events", async (req, res) => {
@@ -375,7 +389,6 @@ app.get("/healthz", (_, res) => {
   res.json({ ready: true });
 });
 if (web) app.use((req, res) => void web.getRequestHandler()(req, res));
-setInterval(() => tick().catch(() => console.warn("Simulator retrying")), 3000);
 app.listen(port, local ? "127.0.0.1" : "0.0.0.0", () =>
   console.log("Ready http://127.0.0.1:" + port),
 );

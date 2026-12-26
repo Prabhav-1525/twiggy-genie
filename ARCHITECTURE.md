@@ -82,3 +82,7 @@ Only the user message goes to Gemini for the plan tool. Repeated text can reuse 
 The agent checks newly stated constraints before offering a preview. The commerce layer validates the cart again within the database transaction at preview and placement. A conditional reply or an ambiguous edit needs clarification before checkout. The UI consumes newline-delimited JSON events for tool progress, response chunks and the final structured result. Text chunks come from the application after planning. The model does not stream checkout decisions.
 
 The planner can wait briefly for a free request slot. Longer waits use the local parser to keep interactive requests moving. The evaluation report records the path taken for each case.
+
+## Idle operation
+
+The server derives delivery stages from the stored creation time on history and tracking reads. Cancellation checks the 30-second cutoff in the database update. Only open delivery streams poll. Hosted Prisma connections close after a minute without active API or MCP traffic. Railway stores the build, start and health settings directly on the service. PostgreSQL uses its existing persistent volume.

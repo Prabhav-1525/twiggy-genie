@@ -126,7 +126,16 @@ const x = await user();
 await x.add("D0001");
 await x.add("D0162");
 await x.say("preview");
-assert.equal((await x.say("yes")).order.orders.length, 2);
+const combined = (await x.say("yes")).order.orders;
+assert.equal(combined.length, 2);
+const order_id = combined[0].order_id;
+await db.order.update({
+  where: { id: order_id },
+  data: { created: new Date(Date.now() - 65_000) },
+});
+assert.equal((await x.call("track_order", { order_id })).status, "DELIVERED");
+await assert.rejects(x.call("cancel_order", { order_id }), /CANNOT_CANCEL/);
+console.log("Idle catch-up and late cancellation passed");
 passed.push("combined checkout");
 console.log(passed.length, "adversarial scenarios passed");
 writeFileSync(

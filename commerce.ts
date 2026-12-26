@@ -363,7 +363,7 @@ export async function run(
       check(
         (
           await tx.order.updateMany({
-            where: { ...where, status: { in: ["PLACED", "ACCEPTED"] } },
+            where: { ...where, ...cancellable() },
             data: { status: "CANCELLED" },
           })
         ).count,
@@ -373,7 +373,7 @@ export async function run(
     if (!o) throw Error("ORDER_NOT_FOUND");
     return {
       order_id: o.id,
-      status: o.status,
+      status: deliveryStatus(o),
       created: o.created.toISOString(),
       ...(o.summary as any),
     };
@@ -404,20 +404,17 @@ export async function decline(
     return !!updated.count;
   });
 }
-export async function tick() {
-  const steps = [
-    "PLACED",
-    "ACCEPTED",
-    "PREPARING",
-    "OUT_FOR_DELIVERY",
-    "DELIVERED",
-  ];
-  for (let i = 0; i < 4; i++)
-    await db.order.updateMany({
-      where: {
-        status: steps[i],
-        created: { lte: new Date(Date.now() - 15000 * (i + 1)) },
-      },
-      data: { status: steps[i + 1] },
-    });
+
+// Keep cancellation atomic even when the service slept through the cutoff.
+export function cancellable() {
+  return {
+    status: { in: ["PLACED", "ACCEPTED"] },
+    created: { gt: new Date(Date.now() - 30_000) },
+  };
+}
+export function deliveryStatus(order: { created: Date; status: string }) {
+  if (order.status === "CANCELLED") return order.status;
+  const stages = ["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"];
+  const elapsed = Math.floor((Date.now() - order.created.getTime()) / 15_000);
+  return stages[Math.min(4, Math.max(0, stages.indexOf(order.status), elapsed))];
 }
