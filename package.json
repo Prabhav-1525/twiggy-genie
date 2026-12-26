@@ -14,7 +14,8 @@
     "offline": "tsx server.ts --api --evaluate",
     "migrate": "prisma migrate deploy",
     "eval:live": "tsx server.ts --api --live-eval",
-    "prestart": "node prestart.mjs"
+    "prestart": "node prestart.mjs",
+    "test:planner": "tsx planner.test.ts"
   },
   "keywords": [],
   "author": "",

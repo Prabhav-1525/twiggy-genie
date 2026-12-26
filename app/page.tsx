@@ -351,14 +351,22 @@ export default function Page() {
     }
     M((old) => (text === "new chat" ? [] : [...old, { me: true, text }]));
     const tools: string[] = [];
+    let planner = "";
     try {
       await stream("chat", { message: text }, (d) => {
+        if (d.planner)
+          planner =
+            d.planner === "gemini"
+              ? "Gemini 3.1 Flash-Lite"
+              : d.planner === "cached"
+                ? "Gemini · reused interpretation"
+                : "Local rules · Gemini unavailable";
         if (d.tool) {
           tools.push(d.tool + " · " + d.ms + " ms");
           F([...tools]);
         }
         if (d.text) {
-          M((old) => [...old, { ...d, tools }]);
+          M((old) => [...old, { ...d, tools, planner }]);
           if (d.order) L(d.order.orders || [d.order]);
         }
       });
@@ -803,6 +811,7 @@ export default function Page() {
                       {m.tools.join(" → ")}
                     </details>
                   )}
+                  {m.planner && <small>{m.planner}</small>}
                   <p>{m.text}</p>
                   {m.options?.map((o: any, j: number) => (
                     <div className="option" key={o.id}>
@@ -896,6 +905,9 @@ export default function Page() {
             )}
 
             {!modal && warning}
+            <small>
+              Demo chat may send messages to Gemini. Use fictional details.
+            </small>
             <form
               className="composer"
               onSubmit={(e) => {

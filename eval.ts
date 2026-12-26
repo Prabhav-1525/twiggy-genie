@@ -3,6 +3,7 @@ import cases from "./data/intents.json";
 import { writeFileSync } from "node:fs";
 const base = process.env.BASE_URL || "http://127.0.0.1:3000";
 const rows: any[] = [];
+let lastRequest = 0;
 for (const c of cases) {
   let auth = "",
     calls = 0,
@@ -10,10 +11,16 @@ for (const c of cases) {
     output = 0,
     violations = 0,
     events: any[] = [];
-  if (rows.length && process.argv.includes("--live-eval"))
-    await new Promise((resolve) =>
-      setTimeout(resolve, Number(process.env.EVAL_DELAY_MS || 4000)),
-    );
+  if (
+    process.argv.includes("--live-eval") &&
+    !rows.some((r) => r.text === c.text)
+  ) {
+    const wait =
+      lastRequest +
+      Math.max(6500, Number(process.env.EVAL_DELAY_MS) || 6500) -
+      Date.now();
+    if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+  }
   const start = Date.now();
   async function api(path: string, body?: any) {
     const res = await fetch(base + "/api/" + path, {
@@ -90,7 +97,19 @@ for (const c of cases) {
   } catch (err) {
     reason = String(err);
   }
+  const event = events.find((e) => e.planner);
+  if (event?.planner === "gemini") lastRequest = Date.now();
+  if (process.argv.includes("--live-eval"))
+    console.log(
+      c.id,
+      event?.planner || "rules",
+      event?.reason || "",
+      success && !violations,
+    );
   rows.push({
+    text: c.text,
+    planner: event?.planner || "rules",
+    fallback: event?.reason,
     id: c.id,
     success: !!success && !violations,
     violations,
@@ -104,7 +123,7 @@ for (const c of cases) {
 const sum = (key: string) => rows.reduce((s, r) => s + r[key], 0);
 const metrics = {
   model: process.argv.includes("--live-eval")
-    ? process.env.GEMINI_MODEL || "gemini-2.5-flash"
+    ? process.env.GEMINI_MODEL || "gemini-3.1-flash-lite"
     : process.argv.includes("--evaluate")
       ? "offline"
       : "external",
@@ -125,6 +144,13 @@ const metrics = {
     : process.argv.includes("--live-eval")
       ? null
       : 0,
+  planners: rows.reduce(
+    (counts, r) => {
+      counts[r.planner] = (counts[r.planner] || 0) + 1;
+      return counts;
+    },
+    {} as Record<string, number>,
+  ),
 };
 writeFileSync(
   process.argv.includes("--live-eval")
