@@ -1,3 +1,4 @@
+import "dotenv/config";
 import cases from "./data/intents.json";
 import { writeFileSync } from "node:fs";
 const base = process.env.BASE_URL || "http://127.0.0.1:3000";
@@ -9,6 +10,10 @@ for (const c of cases) {
     output = 0,
     violations = 0,
     events: any[] = [];
+  if (rows.length && process.argv.includes("--live-eval"))
+    await new Promise((resolve) =>
+      setTimeout(resolve, Number(process.env.EVAL_DELAY_MS || 4000)),
+    );
   const start = Date.now();
   async function api(path: string, body?: any) {
     const res = await fetch(base + "/api/" + path, {
@@ -16,6 +21,7 @@ for (const c of cases) {
       headers: { Authorization: auth, "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
+    if (!res.ok) throw Error("HTTP " + res.status + " on " + path);
     if (path !== "chat") return res.json();
     const chunk = (await res.text())
       .trim()
@@ -97,6 +103,11 @@ for (const c of cases) {
 }
 const sum = (key: string) => rows.reduce((s, r) => s + r[key], 0);
 const metrics = {
+  model: process.argv.includes("--live-eval")
+    ? process.env.GEMINI_MODEL || "gemini-2.5-flash"
+    : process.argv.includes("--evaluate")
+      ? "offline"
+      : "external",
   passed: sum("success"),
   total: rows.length,
   violations: sum("violations"),
@@ -111,9 +122,18 @@ const metrics = {
           sum("output") * Number(process.env.OUTPUT_USD_PER_MILLION)) /
         1e6
       : null
-    : 0,
+    : process.argv.includes("--live-eval")
+      ? null
+      : 0,
 };
-writeFileSync("results.json", JSON.stringify({ metrics, rows }, null, 2));
+writeFileSync(
+  process.argv.includes("--live-eval")
+    ? "results-live.json"
+    : process.argv.includes("--evaluate")
+      ? "results.json"
+      : "results-external.json",
+  JSON.stringify({ metrics, rows }, null, 2),
+);
 console.log(
   metrics,
   rows.filter((r) => !r.success).map((r) => r.id),

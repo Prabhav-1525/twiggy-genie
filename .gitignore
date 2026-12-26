@@ -7,3 +7,5 @@ node_modules
 *.tsbuildinfo
 test-results
 .vercel
+results-live.json
+results-external.json

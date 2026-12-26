@@ -12,7 +12,8 @@
     "browser": "tsx server.ts --prod --browser",
     "check": "tsc --noEmit",
     "offline": "tsx server.ts --api --evaluate",
-    "migrate": "prisma migrate deploy"
+    "migrate": "prisma migrate deploy",
+    "eval:live": "tsx server.ts --api --live-eval"
   },
   "keywords": [],
   "author": "",
@@ -45,5 +46,8 @@
     "tsx": "^4.23.16",
     "typescript": "^5.9.3",
     "zod": "^4.6.7"
+  },
+  "engines": {
+    "node": "24.x"
   }
 }

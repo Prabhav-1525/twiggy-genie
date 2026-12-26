@@ -2,10 +2,9 @@ import { PrismaClient } from "@prisma/client";
 import { z } from "zod";
 import raw from "./data/restaurants.json";
 import menu from "./data/dishes.json";
+import { localDb } from "./runtime";
 export const db = new PrismaClient({
-  datasourceUrl:
-    process.env.DATABASE_URL ||
-    "postgresql://postgres:postgres@127.0.0.1:55440/postgres?connection_limit=1&sslmode=disable",
+  datasourceUrl: process.env.DATABASE_URL || localDb,
 });
 import { cities } from "./locations";
 export const diet = z.enum(["veg", "jain", "eggetarian", "nonveg"]);

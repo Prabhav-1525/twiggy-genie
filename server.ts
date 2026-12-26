@@ -1,4 +1,4 @@
-import "dotenv/config";
+import { dbPort, isolated, localDb } from "./runtime";
 import express from "express";
 import next from "next";
 import jwt from "jsonwebtoken";
@@ -16,13 +16,7 @@ const app = express(),
   port = Number(process.env.PORT || 3000),
   local = !process.env.DATABASE_URL;
 if (local) {
-  const pg = await PGlite.create(
-    process.argv.some((x) =>
-      ["--verify", "--evaluate", "--browser"].includes(x),
-    )
-      ? "memory://"
-      : ".localdb",
-  );
+  const pg = await PGlite.create(isolated ? "memory://" : ".localdb");
   if (
     !(
       await pg.query(
@@ -36,11 +30,10 @@ if (local) {
   await new PGLiteSocketServer({
     db: pg,
     host: "127.0.0.1",
-    port: 55440,
+    port: dbPort,
   }).start();
-  process.env.DATABASE_URL =
-    "postgresql://postgres:postgres@127.0.0.1:55440/postgres?connection_limit=1&sslmode=disable";
-  if (!existsSync(".localkey"))
+  process.env.DATABASE_URL = localDb;
+  if (!isolated && !existsSync(".localkey"))
     writeFileSync(".localkey", randomBytes(48).toString("hex"));
 }
 const secret =
@@ -378,13 +371,19 @@ function safe(e: any) {
 app.use((e: any, _: any, res: any, _next: any) =>
   res.status(400).json({ error: safe(e) }),
 );
+app.get("/healthz", (_, res) => {
+  res.json({ ready: true });
+});
 if (web) app.use((req, res) => void web.getRequestHandler()(req, res));
 setInterval(() => tick().catch(() => console.warn("Simulator retrying")), 3000);
 app.listen(port, local ? "127.0.0.1" : "0.0.0.0", () =>
   console.log("Ready http://127.0.0.1:" + port),
 );
 
-if (process.argv.includes("--evaluate")) {
+if (
+  process.argv.includes("--evaluate") ||
+  process.argv.includes("--live-eval")
+) {
   await import("./eval");
   process.exit(0);
 }

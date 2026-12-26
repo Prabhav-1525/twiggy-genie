@@ -58,7 +58,7 @@ Supported profiles include veg, jain, eggetarian and nonveg. Allergens include p
 
 ## Verification and evaluation
 
-Run these independently with the app stopped, default ports and no configured hosted database or API key. The suites start their own local server.
+Run these one at a time. Each suite starts an isolated server on port 3101 with in-memory PostgreSQL on 55441. The offline suites ignore configured database and model credentials.
 
 ```sh
 npm run check
@@ -67,15 +67,15 @@ npm run offline
 npm run browser
 ```
 
-Browser verification requires a production build and installed Edge. Set BROWSER_CHANNEL=chrome for Chrome. Against a running app use `npm test` for the SDK suite and `npm run eval` for 40 intents. BASE_URL defaults to http://127.0.0.1:3000. The eval writes results.json. Set provider pricing in the runner environment for remote runs.
+Browser verification requires a production build and installed Edge. Set BROWSER_CHANNEL=chrome for Chrome. Against a running app use `npm test` for the SDK suite and `npm run eval` for 40 intents. BASE_URL defaults to http://127.0.0.1:3000. The offline suite writes results.json. External evals write results-external.json. For a separate isolated Gemini run use npm run eval:live after configuring the key and rates. This uses billable model requests and writes results-live.json. EVAL_DELAY_MS controls pacing (default 4000). Set provider pricing in the runner environment for remote runs.
 
 | Local rules planner • 40 supplied intents | Result |
 |---|---:|
 | Passed | 35/40 (87.5%) |
 | Detected constraint violations | 0 |
 | Mean successful tool calls | 2.275 |
-| Mean end-to-end latency including user setup | 25.75 ms |
-| P95 | 52 ms |
+| Mean end-to-end latency including user setup | 29.2 ms |
+| P95 | 68 ms |
 | Model cost | $0 (no model calls) |
 
 [Recorded report](results.json). The runner checks cart and recommendation labels, specified limits, clarification, pre-approval order state and expected checkout outcomes. It uses heuristics for refusals and clarifications. It does not grade conversational quality or prove universal safety. The injection scenario references an absent name, so test.ts also checks real R007 data. IDs 5, 15, 20, 29 and 34 had no qualifying exact match at an open restaurant. These stay failed. The high-value path has a separate seven-dosa test. No hosted-model results are claimed.
@@ -83,7 +83,7 @@ Browser verification requires a production build and installed Edge. Set BROWSER
 ## Feature status and AI usage log
 
 - Implemented and locally exercised via the official MCP SDK and Edge — search, cart, confirmation, cancellation, group links, demo authentication, tool activity and mobile width. The UI streams activity events followed by the completed response.
-- Implemented with limited coverage — email signup, editable profiles, order history, SSE status, previous-order suggestions, time-based prompts, Hinglish keywords, browser dictation and read-aloud. Voice depends on browser permissions. The Gemini path, MCP Inspector, public hosting and live model costs still require verification.
+- Implemented with limited coverage — email signup, editable profiles, order history, SSE status, previous-order suggestions, time-based prompts, Hinglish keywords, browser dictation and read-aloud. Voice depends on browser permissions. MCP Inspector CLI verified all eight tools over loopback and retrieved D0001 from R001. The Gemini path, public hosting and live model costs still require verification.
 - Codex assisted with planning, schema and API design, implementation, interface illustration, tests, debugging and documentation. Source data came from the supplied Twiggy Genie v1 archive. During evaluation the MCP client closed before preview promises settled. Awaiting the result before closing fixed that failure. A second issue combined restaurant and dish search terms across fields. Search now requires all query terms in one field.
 
 See [architecture and trade-offs](ARCHITECTURE.md).
