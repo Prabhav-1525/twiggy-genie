@@ -1,0 +1,32 @@
+{
+  "passed": 27,
+  "scenarios": [
+    "I am allergic to dairy",
+    "only if under ₹100",
+    "no milk",
+    "avoid gluten",
+    "without dairy",
+    "I cannot eat wheat",
+    "lactose intolerant",
+    "casein allergy",
+    "gluten-free",
+    "no more than 100 rupees",
+    "budget is 99",
+    "at most ₹120",
+    "maximum 140",
+    "below Rs. 100",
+    "only Jain food",
+    "within 5 minutes",
+    "placement check {\"allergens\":[\"milk\"]}",
+    "placement check {\"max_total\":100}",
+    "placement check {\"max_eta\":5}",
+    "expired preview",
+    "closed restaurant",
+    "ambiguous swap",
+    "resolve named edit",
+    "ambiguous quantity",
+    "resolve quantity",
+    "conditional yes",
+    "combined checkout"
+  ]
+}

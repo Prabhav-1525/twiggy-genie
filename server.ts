@@ -389,6 +389,7 @@ if (
 }
 if (process.argv.includes("--verify")) {
   await import("./test");
+  await import("./adversarial");
   process.exit(0);
 }
 

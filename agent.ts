@@ -44,6 +44,10 @@ export async function planRequest(message: string, emit: (data: any) => void) {
     emit({ planner: "fallback", reason: "model_config" });
     return;
   }
+  // Queue only a short remainder. Recheck after waiting so concurrent callers cannot burst.
+  const remaining = pauseUntil - Date.now();
+  if (remaining > 0 && remaining <= 2000)
+    await new Promise((resolve) => setTimeout(resolve, remaining + 10));
   if (Date.now() < pauseUntil) {
     emit({ planner: "fallback", reason: "cooldown" });
     return;
@@ -163,27 +167,39 @@ export async function chat(
   const invoke = async (name: string, args: any = {}) => {
     const start = Date.now();
     const v = await call(name, args);
+    if (name === "search_restaurants")
+      emit({
+        progress:
+          "I found " +
+          v.restaurants.length +
+          " matching restaurants. Checking dishes…",
+      });
+    if (name === "add_to_cart")
+      emit({
+        progress: "Cart updated · ₹" + v.total + ". Checking your order…",
+      });
     emit({ tool: name, ms: Date.now() - start });
     return v;
   };
-  const say = (text: string, extra: any = {}) => emit({ text, ...extra });
+  const say = async (text: string, extra: any = {}) => {
+    // Send complete clauses before enabling any action buttons.
+    if (text.length > 55) {
+      const parts = text.match(/.{1,42}(?:\s+|$)|\S+\s*/g) || [];
+      for (const delta of parts) {
+        emit({ delta });
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+    }
+    emit({ text, ...extra });
+  };
+  const limits = () => ({
+    diet: s.diet,
+    allergens: s.allergens,
+    max_total: s.limit,
+    max_eta: s.eta,
+  });
   const preview = async () => {
-    const p = await invoke("preview_order");
-    if (s.limit && p.total > s.limit)
-      return say(
-        "This exceeds your ₹" + s.limit + " limit. Which item should I change?",
-      );
-    if (
-      p.items.some(
-        (d: any) =>
-          d.allergens.some((a: string) => s.allergens.includes(a)) ||
-          (s.diet && d.veg_type !== "veg") ||
-          (s.diet === "jain" && !d.jain_friendly),
-      )
-    )
-      return say(
-        "Your cart conflicts with the restrictions in this chat. Please remove the conflicting item.",
-      );
+    const p = await invoke("preview_order", limits());
     s.pending = p.confirmation_id;
     s.extra = false;
     if (s.undo?.snapshot !== JSON.stringify(p.items)) s.undo = null;
@@ -202,7 +218,7 @@ export async function chat(
         " min"
       );
     });
-    say(
+    return say(
       groups.join("\n") +
         "\nTotal ₹" +
         p.total +
@@ -218,8 +234,14 @@ export async function chat(
   };
   try {
     if (/^(yes|yes,? confirm|confirm|haan|ha|ok|place it)$/.test(t)) {
-      if (!s.pending) return say("Which meal would you like to preview first?");
+      if (!s.pending)
+        return say(
+          s.alternatives
+            ? "Select Show alternatives to browse matching dishes."
+            : "Which meal would you like to preview first?",
+        );
       const r = await invoke("place_order", {
+        ...limits(),
         confirmation_id: s.pending,
         confirm_budget: !!s.extra,
         confirm_high_value: !!s.extra,
@@ -237,6 +259,7 @@ export async function chat(
       }
       s.pending = null;
       s.limit = undefined;
+      s.eta = undefined;
       s.options = [];
       s.menu = [];
       s.undo = null;
@@ -264,7 +287,97 @@ export async function chat(
       sessions.delete(uid);
       return say("What would you like to eat?");
     }
-    let q: any = parse(t);
+    const alternatives =
+      !!s.alternatives &&
+      /^(alternatives|show alternatives|other options|something else)$/.test(t);
+    const previous = s.search;
+    s.alternatives = false;
+    let q: any = parse(t.replace(/(\d),(?=\d{3})/g, "$1"));
+    const terms =
+      t.match(
+        /\b(?:tree[ _-]nuts?|groundnuts?|peanuts?|moongfali|mungfali|almonds?|cashews?|nuts|dairy|milk|lactose|casein|gluten|wheat|soya?|shellfish|prawns?|shrimp|crab|eggs?|anda)\b/g,
+      ) || [];
+    const exclusion =
+      /\b(?:no|without|avoid|exclude|cannot|can't|can’t|never|intolerant|intolerance|free|nahi|mat|don't|don’t)\b|allerg/.test(
+        t,
+      );
+    if (exclusion) {
+      const added = terms.flatMap((a) =>
+        a === "nuts" ? ["peanut", "tree_nut"] : [norm(a.replace("-", " "))],
+      );
+      s.allergens = [...new Set([...s.allergens, ...added])];
+      if (/allerg/.test(t) && !terms.length) {
+        s.unknown = true;
+        return say(
+          "Which listed allergen should I exclude? I cannot verify unlisted ingredients.",
+        );
+      }
+    }
+    if (s.unknown) {
+      if (!terms.length)
+        return say("Which listed allergen should I exclude before continuing?");
+      s.allergens = [...new Set([...s.allergens, ...terms.map(norm)])];
+      s.unknown = false;
+    }
+    if (/\bjain\b/.test(t)) s.diet = "jain";
+    else if (
+      /\bveg(etarian)?\b/.test(t.replace(/non[ -]?veg(etarian)?/g, "")) &&
+      s.diet !== "jain"
+    )
+      s.diet = "veg";
+    else if (/eggetarian/.test(t) && !s.diet) s.diet = "eggetarian";
+    const cap = t
+      .replace(/(\d),(?=\d{3})/g, "$1")
+      .match(
+        /(?:at most|no more than|not above|don.t exceed|up to|budget(?: is| of|:)?|below|under|max(?:imum)?)\s*(?:₹|rs\.?|inr)?\s*(\d+)(?!\d|\s*min)/,
+      );
+    const price = cap
+      ? Number(cap[1])
+      : /under\s+\d+\s*min/.test(t)
+        ? undefined
+        : q.max_price;
+    if (price != null) s.limit = price;
+    if (q.max_eta) s.eta = q.max_eta;
+    if (
+      /^(yes|confirm|ok|haan)\b/.test(t) ||
+      /\b(preview|checkout|check out)\b/.test(t)
+    )
+      q.action = "preview";
+    const follow = s.edit;
+    s.edit = null;
+    if (
+      follow &&
+      (follow.names.some((n: string) => n.toLowerCase() === t) ||
+        /^(first|second|third|\d+)$/.test(t))
+    ) {
+      const idx = ["first", "second", "third"].indexOf(t);
+      const item = follow.names.findIndex((n: string) => n.toLowerCase() === t);
+      const pos = item >= 0 ? item : idx >= 0 ? idx : Number(t) - 1;
+      q = { ...follow.q, chosen: follow.ids[pos] || "invalid" };
+    }
+
+    if (
+      previous &&
+      /^(cheaper|something cheaper|make it cheaper|less expensive|cheaper options)$/.test(
+        t,
+      ) &&
+      s.options.length
+    ) {
+      q = {
+        ...previous,
+        action: "browse",
+        quantity: 1,
+        cheaper: Math.min(...s.options.map((d: any) => d.price)) - 1,
+      };
+    }
+    if (alternatives)
+      q = {
+        ...q,
+        query: "",
+        action: "browse",
+        quantity: 1,
+        min_spice: previous?.min_spice,
+      };
     const restaurant = t.match(/^show menu (r\d+)$/);
     const menuRequest =
       !!restaurant || t === "show menu" || t === "add more dishes";
@@ -274,6 +387,10 @@ export async function chat(
     );
     if (
       process.env.GOOGLE_GENERATIVE_AI_API_KEY &&
+      !alternatives &&
+      q.cheaper == null &&
+      !q.chosen &&
+      q.action !== "preview" &&
       !menuRequest &&
       !selected &&
       !pick &&
@@ -293,6 +410,8 @@ export async function chat(
           min_spice: q.min_spice ?? v.min_spice,
         };
     }
+    if (q.max_price && s.limit == null) s.limit = q.max_price;
+    if (q.max_eta && !s.eta) s.eta = q.max_eta;
     const current = await invoke("view_cart");
     const last = current.items.at(-1);
     if (q.action === "preview")
@@ -300,13 +419,25 @@ export async function chat(
         ? await preview()
         : say("Your cart is empty. What would you like to add?");
     if (["track", "cancel"].includes(q.action) || /usual|reorder/.test(t)) {
-      const o = await db.order.findFirst({
+      const history = await db.order.findMany({
+        take: 20,
         where: { userId: uid, status: { not: "CANCELLED" } },
         orderBy: { created: "desc" },
       });
+      const o = history[0];
       if (!o) return say("No recent order found.");
       if (/usual|reorder/.test(t)) {
-        q.query = (o.summary as any).items[0].name.split(" (")[0];
+        const counts = new Map<string, number>();
+        for (const order of history)
+          for (const dish of (order.summary as any).items)
+            counts.set(dish.id, (counts.get(dish.id) || 0) + 1);
+        const ranked = [...counts].sort((a, b) => b[1] - a[1]);
+        const fav = history
+          .flatMap((order) => (order.summary as any).items)
+          .find((d) => d.id === ranked[0][0]);
+        q.query = fav.name.split(" (")[0];
+        q.favorite = fav.id;
+        q.quantity = 1;
         q.action = "browse";
       } else {
         if (
@@ -329,20 +460,6 @@ export async function chat(
     }
     if (/something nice|^food$|^hello|^hi$/.test(t) || q.action === "clarify")
       return say("Would you prefer a full meal, a snack or dessert?");
-    const allergies =
-      t.match(/tree nuts?|peanuts?|dairy|milk|gluten|soy|shellfish|egg\b/g) ||
-      [];
-    if (/no |without|allerg|free|nahi|avoid/.test(t))
-      s.allergens = [...new Set([...s.allergens, ...allergies.map(norm)])];
-    if (/jain/.test(t)) s.diet = "jain";
-    else if (
-      /\bveg(etarian)?\b/.test(t) &&
-      !t.includes("non") &&
-      s.diet !== "jain"
-    )
-      s.diet = "veg";
-    if (q.max_price) s.limit = q.max_price;
-    if (q.max_eta) s.eta = q.max_eta;
     const rules = { diet: s.diet, allergens: s.allergens, max_total: s.limit };
     if (menuRequest) {
       if (!last) return say("Choose a dish first to browse its restaurant.");
@@ -420,32 +537,48 @@ export async function chat(
           : null;
       return preview();
     }
-    if (pick) {
+    if (pick && !q.chosen) {
       const index = ["first", "second", "third"].indexOf(pick[1]);
       const d =
         s.options[index < 0 ? Number(pick[1].split(" ")[1]) - 1 : index];
       return d ? await add(d) : say("Which dish should I add?");
     }
-    if (q.action === "set" || /^remove/.test(t)) {
+    if (
+      q.action === "set" ||
+      q.action === "swap" ||
+      /^remove/.test(t) ||
+      q.remove
+    ) {
       if (!last) return say("Which item would you like to change?");
-      const target = q.query
-        ? current.items.find((d: any) => d.name.toLowerCase().includes(q.query))
-        : current.items.length === 1
-          ? last
-          : null;
-      if (!target) return say("Which cart item do you mean?");
-      if (/^remove/.test(t)) {
+      q.remove = !!q.remove || /^remove/.test(t);
+      const matches = current.items.filter((d: any) =>
+        q.chosen
+          ? d.id === q.chosen
+          : !q.query || d.name.toLowerCase().includes(q.query),
+      );
+      if (matches.length !== 1) {
+        const choices = matches.length ? matches : current.items;
+        s.edit = {
+          q,
+          ids: choices.map((d: any) => d.id),
+          names: choices.map((d: any) => d.name),
+        };
+        return say(
+          "Which item do you mean? " +
+            choices
+              .map(
+                (d: any, i: number) =>
+                  i + 1 + ". " + d.name + " (" + d.restaurant + ")",
+              )
+              .join(", "),
+        );
+      }
+      const target = matches[0];
+      if (q.remove) {
         await invoke("add_to_cart", { dish_id: target.id, quantity: 0 });
         return say("Removed " + target.name + ".");
       }
-      return await add(target, "set", q.quantity);
-    }
-    if (q.action === "swap") {
-      if (!last) return say("Which item should I swap?");
-      const target =
-        current.items.find((d: any) =>
-          t.includes(d.name.split(" ")[0].toLowerCase()),
-        ) || last;
+      if (q.action === "set") return await add(target, "set", q.quantity);
       const r = await invoke("get_menu", {
         restaurant_id: target.restaurant_id,
         ...rules,
@@ -456,6 +589,11 @@ export async function chat(
         ? await add(alt, "replace", target.quantity, target.id)
         : say("No milder match at this restaurant. Try another restaurant?");
     }
+    s.search = q;
+    const remaining =
+      s.limit == null
+        ? undefined
+        : Math.max(0, Math.floor((s.limit - current.total) / q.quantity));
     const r = await invoke("search_restaurants", {
       ...rules,
       query: q.query,
@@ -465,7 +603,10 @@ export async function chat(
           q.query,
         ) &&
         !(/\bfrom\b/i.test(t) && !q.query.includes("biryani")),
-      max_price: s.limit ? Math.floor(s.limit / q.quantity) : undefined,
+      max_price:
+        q.cheaper == null
+          ? remaining
+          : Math.min(q.cheaper, remaining ?? Infinity),
       max_eta: s.eta ?? undefined,
       min_spice: q.min_spice ?? undefined,
     });
@@ -474,22 +615,56 @@ export async function chat(
       .flatMap((x: any) =>
         x.dishes.map((d: any) => ({ ...d, restaurant: x.name })),
       )
-      .sort((a: any, b: any) => b.rating - a.rating || a.eta - b.eta);
+      .sort(
+        (a: any, b: any) =>
+          Number(b.id === q.favorite) - Number(a.id === q.favorite) ||
+          b.rating - a.rating ||
+          a.eta - b.eta,
+      );
     s.options = options.slice(0, 3);
-    if (!options.length)
+    if (!options.length) {
+      s.alternatives = !alternatives && !!q.query;
       return say(
         "No matching dish is available within your restrictions" +
           (q.query ? " for “" + q.query + "” in your city" : "") +
-          ". Would you like a different dish?",
+          (s.alternatives
+            ? ". Would you like alternatives within your limits?"
+            : ". Would you like to adjust your budget or delivery time?"),
+        { alternatives: s.alternatives },
       );
+    }
     if (q.action === "order" || q.quantity > 1)
       return await add(options[0], "add", q.quantity);
-    say(
-      /dikhao|kuch|andar/.test(t)
-        ? "Yeh options kaise hain?"
-        : "Here are my picks for you.",
+    return say(
+      q.favorite && options[0].id === q.favorite
+        ? "Your usual from " + options[0].restaurant + " is available."
+        : alternatives
+          ? "These alternatives match your restrictions."
+          : /dikhao|kuch|andar/.test(t)
+            ? "Yeh options kaise hain?"
+            : "Here are my picks for you.",
       { options: s.options },
     );
+  } catch (error: any) {
+    const messages: Record<string, string> = {
+      LIMIT_EXCEEDED:
+        "Your cart exceeds the ₹" +
+        s.limit +
+        " limit. Which item should I change?",
+      DIET_OR_ALLERGEN_CONFLICT:
+        "This selection conflicts with your diet or allergens. Please remove the conflicting item before checkout.",
+      ETA_EXCEEDED:
+        "This cart cannot arrive within " +
+        s.eta +
+        " minutes. Would you like faster options?",
+      INVALID_OR_EXPIRED_CONFIRMATION:
+        "Your preview has changed or expired. Please preview your cart again.",
+      ORDER_NOT_FOUND: "I couldn't find that order.",
+      CANNOT_CANCEL: "This order can no longer be cancelled.",
+    };
+    s.pending = null;
+    if (messages[error.message]) return say(messages[error.message]);
+    throw error;
   } finally {
     await client.close();
   }

@@ -49,9 +49,35 @@ try {
     await page.getByLabel("Message Genie").fill(text);
     await page.getByLabel("Message Genie").press("Enter");
   }
-  await request("Biryani for dinner");
+  // No microphone or system audio is accessed by this browser regression.
+  await page.evaluate(() => {
+    const w = window as any;
+    w.SpeechRecognition = class {
+      onresult: any;
+      start() {
+        this.onresult({ results: [[{ transcript: "Biryani for dinner" }]] });
+      }
+    };
+    w.speechSynthesis.speak = (utterance: SpeechSynthesisUtterance) => {
+      w.testSpoken = utterance.text;
+    };
+  });
+  await page.getByTitle("Dictate").click();
+  assert.equal(
+    await page.getByLabel("Message Genie").inputValue(),
+    "Biryani for dinner",
+  );
+  await page.getByLabel("Message Genie").press("Enter");
   await page.getByText(/No matching dish.*biryani/i).waitFor();
   assert.equal(await page.locator(".option").count(), 0);
+  await page.getByTitle("Read aloud").first().click();
+  assert.match(
+    await page.evaluate(() => (window as any).testSpoken),
+    /biryani/i,
+  );
+  await page.getByText("Show alternatives", { exact: true }).click();
+  await page.getByText("These alternatives match your restrictions.").waitFor();
+  assert((await page.locator(".option").count()) > 0);
   await request("Add Gulab Jamun");
   await page.getByText("No thanks").click();
   await page.getByText(/undid.*Gulab Jamun/i).waitFor();

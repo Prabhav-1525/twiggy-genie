@@ -13,6 +13,23 @@ export function norm(a: string) {
   return (
     (
       {
+        groundnut: "peanut",
+        groundnuts: "peanut",
+        moongfali: "peanut",
+        mungfali: "peanut",
+        lactose: "dairy",
+        casein: "dairy",
+        paneer: "dairy",
+        wheat: "gluten",
+        almond: "tree_nut",
+        almonds: "tree_nut",
+        cashew: "tree_nut",
+        cashews: "tree_nut",
+        prawn: "shellfish",
+        prawns: "shellfish",
+        shrimp: "shellfish",
+        crab: "shellfish",
+        anda: "egg",
         peanuts: "peanut",
         eggs: "egg",
         milk: "dairy",
@@ -111,6 +128,12 @@ const filters = {
   diet: diet.optional(),
   allergens: allergies.optional(),
 };
+const limits = {
+  diet: diet.optional(),
+  allergens: allergies.optional(),
+  max_total: z.number().nonnegative().optional(),
+  max_eta: z.number().nonnegative().optional(),
+};
 const order = { order_id: z.string() };
 export const inputs = {
   search_restaurants: z.object(filters),
@@ -125,8 +148,9 @@ export const inputs = {
     allergens: allergies.optional(),
   }),
   view_cart: z.object({}),
-  preview_order: z.object({}),
+  preview_order: z.object(limits),
   place_order: z.object({
+    ...limits,
     confirmation_id: z.string(),
     confirm_high_value: z.boolean().optional(),
     confirm_budget: z.boolean().optional(),
@@ -238,8 +262,18 @@ export async function run(
       return result;
     }
     if (key === "view_cart") return summary(u);
-    if (key === "preview_order") {
+    function verifiedCart() {
       const s = summary(u);
+      check(
+        s.items.every((i) => allowed(findD(i.id))),
+        "DIET_OR_ALLERGEN_CONFLICT",
+      );
+      check(s.total <= (a.max_total ?? Infinity), "LIMIT_EXCEEDED");
+      check(s.eta <= (a.max_eta ?? Infinity), "ETA_EXCEEDED");
+      return s;
+    }
+    if (key === "preview_order") {
+      const s = verifiedCart();
       check(s.items.length, "EMPTY_CART");
       const c = await tx.confirmation.create({
         data: {
@@ -261,7 +295,7 @@ export async function run(
         },
       });
       if (!c) throw Error("INVALID_OR_EXPIRED_CONFIRMATION");
-      const s = summary(u);
+      const s = verifiedCart();
       check(s.items.length, "EMPTY_CART");
       if ((s.above_budget || s.high_value) && !c.extra) {
         await tx.confirmation.update({

@@ -337,6 +337,7 @@ export default function Page() {
         if (line.trim()) receive(JSON.parse(line.replace(/^data: /, "")));
     }
   }
+  const [partial, setPartial] = useState("");
   async function send(text: string) {
     if (!text.trim() || busy) return;
     B(true);
@@ -351,9 +352,15 @@ export default function Page() {
     }
     M((old) => (text === "new chat" ? [] : [...old, { me: true, text }]));
     const tools: string[] = [];
-    let planner = "";
+    let planner = "",
+      streamed = "";
     try {
       await stream("chat", { message: text }, (d) => {
+        if (d.progress) setPartial(d.progress);
+        if (d.delta) {
+          streamed += d.delta;
+          setPartial(streamed);
+        }
         if (d.planner)
           planner =
             d.planner === "gemini"
@@ -374,6 +381,7 @@ export default function Page() {
     } catch (e: any) {
       E(e.message);
     } finally {
+      setPartial("");
       B(false);
       F([]);
     }
@@ -813,6 +821,15 @@ export default function Page() {
                   )}
                   {m.planner && <small>{m.planner}</small>}
                   <p>{m.text}</p>
+                  {m.alternatives && i === msgs.length - 1 && (
+                    <button
+                      className="primary"
+                      disabled={busy}
+                      onClick={() => send("Show alternatives")}
+                    >
+                      Show alternatives
+                    </button>
+                  )}
                   {m.options?.map((o: any, j: number) => (
                     <div className="option" key={o.id}>
                       <div>
@@ -861,6 +878,7 @@ export default function Page() {
                   )}
                 </article>
               ))}
+              {busy && partial && <p aria-live="polite">{partial}</p>}
               {busy && <small>{trace.at(-1) || "Genie is thinking…"}</small>}
               <div ref={end} />
             </div>
