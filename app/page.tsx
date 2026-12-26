@@ -244,12 +244,8 @@ export default function Page() {
     }
     const history = await api("orders", undefined, "GET", key);
     O(history);
-    const checkout = history[0]?.summary.checkout_id;
-    L(
-      checkout
-        ? history.filter((o: any) => o.summary.checkout_id === checkout)
-        : history.slice(0, 1),
-    );
+    // A new page has no active conversation. Past deliveries stay in Orders.
+    L(null);
   }
   useEffect(() => {
     const k = localStorage.getItem("twiggy");
@@ -292,6 +288,21 @@ export default function Page() {
     };
   }, [ids, token]);
 
+  const historyId =
+    modal === "Delivery map" ? mapped?.order_id || mapped?.id : undefined;
+  useEffect(() => {
+    if (!token || !historyId || ids.split(",").includes(historyId)) return;
+    const abort = new AbortController();
+    stream(
+      "orders/" + historyId + "/events",
+      undefined,
+      (d) => {
+        if (!abort.signal.aborted) setMapped(d);
+      },
+      abort.signal,
+    ).catch(() => {});
+    return () => abort.abort();
+  }, [token, historyId, ids]);
   async function stream(
     path: string,
     body: any,
@@ -327,6 +338,11 @@ export default function Page() {
     Q("");
     F([]);
     D("");
+    if (text.trim().toLowerCase() === "new chat") {
+      L(null);
+      setMapped(undefined);
+      text = "new chat";
+    }
     M((old) => (text === "new chat" ? [] : [...old, { me: true, text }]));
     const tools: string[] = [];
     try {

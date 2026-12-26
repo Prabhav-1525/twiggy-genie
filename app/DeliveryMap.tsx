@@ -13,7 +13,22 @@ type Delivery = {
   address: string;
   center: boolean;
 };
-const cache = new Map<string, Point[]>();
+type RouteLegs = [Point[], Point[]];
+const cache = new Map<string, RouteLegs>();
+const approvedPins = new Set<string>();
+function readLeg(leg: any): Point[] {
+  const line: Point[] = [];
+  for (const step of leg.steps) {
+    for (const [lng, lat] of step.geometry.coordinates) {
+      if (!Number.isFinite(lat) || !Number.isFinite(lng))
+        throw Error("Invalid road point");
+      const last = line.at(-1);
+      if (!last || last[0] !== lat || last[1] !== lng) line.push([lat, lng]);
+    }
+  }
+  if (!line.length) throw Error("Empty route");
+  return line;
+}
 const stages = [
   "Order placed",
   "Restaurant accepted",
@@ -24,18 +39,27 @@ const stages = [
 function mix(a: Point, b: Point, t: number): Point {
   return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 }
-function along(points: Point[], fraction: number) {
-  const lengths = points
-    .slice(1)
-    .map((p, i) => L.latLng(p).distanceTo(points[i]));
-  const distance = lengths.reduce((a, b) => a + b, 0);
-  let left = distance * fraction;
-  for (let i = 0; i < lengths.length; i++) {
-    if (left <= lengths[i])
-      return mix(points[i], points[i + 1], left / Math.max(0.001, lengths[i]));
-    left -= lengths[i];
-  }
-  return points.at(-1)!;
+function journey(points: Point[]) {
+  const distances = [0];
+  for (let i = 1; i < points.length; i++)
+    distances.push(
+      distances[i - 1] + L.latLng(points[i - 1]).distanceTo(points[i]),
+    );
+  return (progress: number) => {
+    const target = distances.at(-1)! * progress;
+    let index = 1;
+    while (index < distances.length && distances[index] < target) index++;
+    const position =
+      index === points.length
+        ? points.at(-1)!
+        : mix(
+            points[index - 1],
+            points[index],
+            (target - distances[index - 1]) /
+              Math.max(0.00001, distances[index] - distances[index - 1]),
+          );
+    return { position, index };
+  };
 }
 function icon(type: string) {
   return L.divIcon({
@@ -61,7 +85,12 @@ function Route({
   const [markers, setMarkers] = useState<HTMLElement[]>([]);
   const [seconds, setSeconds] = useState(0);
   const [replay, setReplay] = useState(0);
-  const [roads, setRoads] = useState(false);
+  const pin = d.destination.join(",");
+  const [allowed, allow] = useState(d.center || approvedPins.has(pin));
+  const [attempt, retry] = useState(0);
+  const [routing, setRouting] = useState<"loading" | "ready" | "error">(
+    "loading",
+  );
   const [offline, setOffline] = useState(false);
   const fit = useRef(() => {});
   const { pickup: a, destination: b } = d;
@@ -112,15 +141,13 @@ function Route({
       a[1] +
         (a[1] < b[1] ? -1 : 1) * Math.max(0.022, Math.abs(a[0] - b[0]) * 0.63),
     ];
-    let path: Point[] = [
-      a,
-      [a[0], mix(a, b, 0.35)[1]],
-      mix(a, b, 0.55),
-      [mix(a, b, 0.8)[0], b[1]],
-      b,
-    ];
+    let path: Point[] = [];
+    let inbound: Point[] = [];
+    let toPickup: ReturnType<typeof journey> | undefined;
+    let toHome: ReturnType<typeof journey> | undefined;
+    setRouting("loading");
     fit.current = () =>
-      map.fitBounds(L.latLngBounds([...path, from]), {
+      map.fitBounds(L.latLngBounds([a, b, ...path, ...inbound]), {
         paddingTopLeft: [42, 61],
         paddingBottomRight: [42, 33],
         maxZoom: 16,
@@ -142,7 +169,7 @@ function Route({
       color: "#ec541b",
       opacity: 1,
     }).addTo(map);
-    const approach = L.polyline([from, a], {
+    const approach = L.polyline([], {
       weight: 3,
       color: "#25473e",
       dashArray: "4 7",
@@ -160,45 +187,51 @@ function Route({
     }).addTo(map);
     setMarkers([pickup.getElement()!, drop.getElement()!, rider.getElement()!]);
     const abort = new AbortController();
-    function usePath(line: Point[]) {
+    function usePath(legs: RouteLegs) {
       if (abort.signal.aborted) return;
-      path = line;
+      [inbound, path] = legs;
+      toPickup = journey(inbound);
+      toHome = journey(path);
       outline.setLatLngs(path);
       route.setLatLngs(path);
-      setRoads(true);
+      setRouting("ready");
       fit.current();
     }
-    // Only public catalogue coordinates and city centres are sent for routing.
-    if (d.center) {
-      const key = [a, b].map(([lat, lng]) => lng + "," + lat).join(";");
-      if (cache.has(key)) usePath(cache.get(key)!);
+    if (allowed) {
+      const key = [from, a, b].map(([lat, lng]) => lng + "," + lat).join(";");
+      const hit = cache.get(key);
+      if (hit) usePath(hit);
       else
         fetch(
           "https://router.project-osrm.org/route/v1/driving/" +
             key +
-            "?overview=simplified&geometries=geojson",
+            "?overview=false&steps=true&geometries=geojson",
           {
-            signal: AbortSignal.any([abort.signal, AbortSignal.timeout(5500)]),
+            signal: AbortSignal.any([abort.signal, AbortSignal.timeout(8500)]),
+            referrerPolicy: "no-referrer",
+            credentials: "omit",
           },
         )
-          .then((r) => r.json())
-          .then((data) => {
-            const coords = data.routes?.[0]?.geometry?.coordinates;
-            if (!coords?.length) return;
-            const line: Point[] = [
-              a,
-              ...coords.map(([lng, lat]: number[]) => [lat, lng]),
-              b,
-            ];
-            cache.set(key, line);
-            usePath(line);
+          .then(async (response) => {
+            if (!response.ok) throw Error("Routing unavailable");
+            const legs = (await response.json()).routes[0].legs;
+            const lines: RouteLegs = [readLeg(legs[0]), readLeg(legs[1])];
+            if (abort.signal.aborted) return;
+            cache.set(key, lines);
+            usePath(lines);
           })
-          .catch(() => {});
+          .catch(() => {
+            if (!abort.signal.aborted) setRouting("error");
+          });
     }
     const move = () => {
       const t = clock.current;
-      const position =
-        t < 30 ? mix(from, a, t / 30) : along(path, Math.max(0, (t - 45) / 15));
+      if (!toPickup || !toHome) {
+        rider.setOpacity(0);
+        return;
+      }
+      const { position, index } =
+        t < 30 ? toPickup(t / 30) : toHome(Math.max(0, (t - 45) / 15));
       rider.setLatLng(position);
       // Keep the courier icon legible at pickup and drop-off without moving the route.
       const el = rider.getElement();
@@ -211,7 +244,7 @@ function Route({
         );
         el.style.marginTop = -18 - Math.max(0, 39 - gap) + "px";
       }
-      approach.setLatLngs(t < 30 ? [position, a] : []);
+      approach.setLatLngs(t < 30 ? [position, ...inbound.slice(index)] : []);
       rider.setOpacity(cancelled || t >= 60 ? 0 : 1);
     };
     move();
@@ -222,7 +255,7 @@ function Route({
       resize.disconnect();
       map.remove();
     };
-  }, [a[0], a[1], b[0], b[1], cancelled, d.center]);
+  }, [a[0], a[1], b[0], b[1], cancelled, allowed, attempt]);
   const stage = Math.min(4, Math.floor(seconds / 15));
   return (
     <div className="delivery">
@@ -284,10 +317,29 @@ function Route({
       </div>
       <small>
         {offline ? "Street tiles unavailable. " : ""}
-        {roads ? "Road route via OSRM" : "Illustrative route"} · Simulated
-        courier, not GPS.{" "}
+        {!allowed
+          ? "Enable road tracking to share the pickup and custom pin coordinates with OSRM. Your address label is not sent."
+          : routing === "ready"
+            ? "Road route via OSRM · Nearest accessible road"
+            : routing === "error"
+              ? "Road route unavailable. Courier position paused."
+              : "Finding road route…"}{" "}
+        · Simulated courier, not GPS.{" "}
         {sample || replay ? "Accelerated replay." : "One-minute demo."}
       </small>
+      {!allowed ? (
+        <button
+          className="primary"
+          onClick={() => {
+            approvedPins.add(pin);
+            allow(true);
+          }}
+        >
+          Use road route
+        </button>
+      ) : routing === "error" ? (
+        <button onClick={() => retry((n) => n + 1)}>Retry route</button>
+      ) : null}
     </div>
   );
 }

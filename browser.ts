@@ -12,6 +12,7 @@ try {
   await page.getByTitle("Orders", { exact: true }).click();
   await page.getByText("Demo map", { exact: true }).click();
   await page.locator(".riderPin svg").waitFor();
+  await page.getByText(/Road route via OSRM/).waitFor({ timeout: 12000 });
   const x = await page.locator(".riderPin").getAttribute("style");
   await page.waitForFunction(
     (old) => document.querySelector(".riderPin")?.getAttribute("style") !== old,
@@ -107,6 +108,14 @@ try {
     await page.evaluate(() => document.documentElement.scrollWidth <= 390),
   );
   await page.locator(".modal button").first().click();
+  await page.getByText("New chat", { exact: true }).click();
+  await page.locator(".tracking").waitFor({ state: "detached" });
+  await page.reload();
+  await page.getByTitle("Orders", { exact: true }).click();
+  assert.equal(await page.locator(".tracking").count(), 0);
+  await page.getByText("Track map").first().click();
+  await page.locator(".homePin svg").waitFor();
+  await page.locator(".modal button").first().click();
   await page.getByTitle("Preferences").click();
   await page.getByText("Choose delivery pin").click();
   await page.locator(".pinPicker").click({ position: { x: 90, y: 80 } });
@@ -115,6 +124,19 @@ try {
   await page.locator(".modal").waitFor({ state: "hidden" });
   await page.getByTitle("Preferences").click();
   await page.getByText("Reset to city centre").waitFor();
+  await page.locator(".modal button").first().click();
+  await request("Add Gulab Jamun");
+  await page.getByText("Yes, confirm").click();
+  await page.getByText("Track map").first().click();
+  await page.getByText("Use road route").click();
+  await page.getByText(/Road route via OSRM/).waitFor({ timeout: 12000 });
+  assert.equal(
+    await page
+      .locator(".riderPin")
+      .evaluate((el) => getComputedStyle(el).opacity),
+    "1",
+  );
+  console.log("Custom road tracking and chat reset with Orders access passed");
   console.log(
     "Fresh browser demo, recommendation, checkout, cancellation and mobile width passed",
   );
