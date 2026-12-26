@@ -233,9 +233,14 @@ export default function Page() {
     O([]);
   }
   async function init(key: string) {
-    const profile = await api("profile", undefined, "GET", key);
+    const [profile, cart, history] = await Promise.all(
+      ["profile", "cart", "orders"].map((path) =>
+        api(path, undefined, "GET", key),
+      ),
+    );
     P(profile);
-    C(await api("cart", undefined, "GET", key));
+    C(cart);
+    O(history);
     T(key);
     localStorage.setItem("twiggy", key);
     D("");
@@ -244,8 +249,7 @@ export default function Page() {
       G(location.hash.slice(6));
       D("Group cart");
     }
-    const history = await api("orders", undefined, "GET", key);
-    O(history);
+
     // A new page has no active conversation. Past deliveries stay in Orders.
     L(null);
   }
@@ -731,7 +735,7 @@ export default function Page() {
                 <Sparkles />
                 Genie chat
               </h3>
-              <button onClick={() => send("new chat")}>
+              <button disabled={busy} onClick={() => send("new chat")}>
                 <Plus />
                 New chat
               </button>
@@ -760,7 +764,7 @@ export default function Page() {
                         : "Biryani for dinner",
                       ...(orders.length ? ["My usual"] : []),
                     ].map((x, i) => (
-                      <button key={x} onClick={() => send(x)}>
+                      <button key={x} disabled={busy} onClick={() => send(x)}>
                         {
                           [
                             <Flame key="a" />,
@@ -833,11 +837,17 @@ export default function Page() {
                     )}
                   {m.confirm && i === msgs.length - 1 && (
                     <div className="chips">
-                      <button className="primary" onClick={() => send("Yes")}>
+                      <button
+                        className="primary"
+                        disabled={busy}
+                        onClick={() => send("Yes")}
+                      >
                         <Check />
                         Yes, confirm
                       </button>
-                      <button onClick={() => send("No")}>No thanks</button>
+                      <button disabled={busy} onClick={() => send("No")}>
+                        No thanks
+                      </button>
                     </div>
                   )}
                 </article>
