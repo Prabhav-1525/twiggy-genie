@@ -2,7 +2,7 @@
 
 [Open the live demo](https://twiggy-web-production.up.railway.app) · [Health check](https://twiggy-web-production.up.railway.app/healthz) · [Architecture](ARCHITECTURE.md)
 
-Select **Try the demo** in a private browser. This trial deployment uses the local rules planner with PostgreSQL on Railway. Use synthetic addresses and accounts. Hosting availability depends on remaining trial credits.
+Select **Try the demo** in a private browser. This trial deployment uses Gemini 3.1 Flash-Lite for natural-language intent extraction and PostgreSQL on Railway. The chat labels live Gemini, reused interpretations and rules fallback. Cart safety and order approval remain server-controlled. Use synthetic addresses and accounts. Hosting availability depends on remaining trial credits.
 
 | Public interface | URL |
 |---|---|
@@ -37,7 +37,7 @@ Try “Spicy under ₹300”, select a dish, say “make it two”, then review 
 
 Copy .env.example to .env for overrides. Keep .env private.
 
-- Set GOOGLE_GENERATIVE_AI_API_KEY and GEMINI_MODEL to enable Gemini tool-based intent planning through the Vercel AI SDK. Only the request text goes to the planner. Without a key the app uses a limited keyword and rules planner. Both paths use the real MCP client. Set INPUT_USD_PER_MILLION and OUTPUT_USD_PER_MILLION to your applicable rates for cost estimates.
+- Set GOOGLE_GENERATIVE_AI_API_KEY and GEMINI_MODEL=gemini-3.1-flash-lite to enable Gemini tool-based intent planning through the Vercel AI SDK. Only the request text goes to the planner. Without a key the app uses a limited keyword and rules planner. Both paths use the real MCP client. Set INPUT_USD_PER_MILLION and OUTPUT_USD_PER_MILLION to your applicable rates for cost estimates.
 - For a persistent web service, provision PostgreSQL, set DATABASE_URL and a random JWT_SECRET of at least 32 characters. Use a single Node instance with HTTPS, streaming enabled and the platform PORT. Build with `npm ci && npm run build`, release with `npm run migrate`, start with `npm start`. Railway runs migrations via the npm prestart hook before seeding. The hosted service was deployed from an archive of tracked Git files. Pushing to GitHub alone does not update it.
 - After deployment, open a private window, use the demo, preview and confirm a dish, check tracking, then run the MCP test with BASE_URL set to the HTTPS origin. Use a dedicated test environment since the tests create simulated orders.
 
@@ -79,7 +79,7 @@ npm run offline
 npm run browser
 ```
 
-Browser verification requires a production build and installed Edge. Set BROWSER_CHANNEL=chrome for Chrome. Against a running app use `npm test` for the SDK suite and `npm run eval` for 40 intents. BASE_URL defaults to http://127.0.0.1:3000. The offline suite writes results.json. External evals write results-external.json. For a separate isolated Gemini run use npm run eval:live after configuring the key and rates. This uses billable model requests and writes results-live.json. EVAL_DELAY_MS controls pacing (default 4000). Set provider pricing in the runner environment for remote runs.
+Browser verification requires a production build and installed Edge. Set BROWSER_CHANNEL=chrome for Chrome. Against a running app use `npm test` for the SDK suite and `npm run eval` for 40 intents. BASE_URL defaults to http://127.0.0.1:3000. The offline suite writes results.json. External evals write results-external.json. For a separate isolated Gemini run use npm run eval:live after configuring the key and rates. Use a confirmed Google AI Studio Free tier project with paid billing disabled. The model ID alone cannot enforce the billing tier. Set INPUT_USD_PER_MILLION and OUTPUT_USD_PER_MILLION to 0 only for a verified free tier. The run writes results-live.json. EVAL_DELAY_MS controls pacing (minimum 6500 ms between distinct prompts after a live call). Set provider pricing in the runner environment for remote runs.
 
 | Local rules planner • 40 supplied intents | Result |
 |---|---:|
@@ -90,14 +90,32 @@ Browser verification requires a production build and installed Edge. Set BROWSER
 | P95 | 68 ms |
 | Model cost | $0 (no model calls) |
 
-**Public Railway run.** [Hosted results](results-railway.json) recorded 35/40, zero detected violations, 2.275 tool calls per intent, 1,633 ms average end-to-end latency and 2,517 ms P95. The local and hosted runs used the rules planner, with no LLM charges. Railway infrastructure consumes separate trial credits.
+**Pre-Gemini public Railway baseline.** [Hosted results](results-railway.json) recorded 35/40, zero detected violations, 2.275 tool calls per intent, 1,633 ms average end-to-end latency and 2,517 ms P95. The local and hosted runs used the rules planner, with no LLM charges. Railway infrastructure consumes separate trial credits.
 
 [Local report](results.json). The runner checks cart and recommendation labels, specified limits, clarification, pre-approval order state and expected checkout outcomes. It uses heuristics for refusals and clarifications. It does not grade conversational quality or prove universal safety. The injection scenario references an absent name, so test.ts also checks real R007 data. IDs 5, 15, 20, 29 and 34 had no qualifying exact match at an open restaurant. These stay failed. The high-value path has a separate seven-dosa test. No hosted-model results are claimed.
+
+## Gemini evaluation
+
+[Final 40-case report](results-gemini.json) from the local isolated commerce server with the live Google API. All 40 cases have fresh profiles. The test distinguishes direct model calls, repeated wording and deterministic turns.
+
+| Measure | Observed |
+|---|---:|
+| Task success | 35/40 (87.5%) |
+| Detected constraint violations | 0 |
+| Live calls / cache hits / deterministic turns / fallback | 12 / 23 / 5 / 0 |
+| Input / output tokens | 3,625 / 530 |
+| Mean tool calls | 2.30 |
+| Mean / P95 latency across all paths | 292 ms / 1,091 ms |
+| Estimated Gemini API charge at free-tier rates | $0 |
+
+Latency excludes deliberate throttling. These are mixed-path measurements, not independent model calls for every case. The same five catalogue gaps remain. The first two development runs scored 23 and 30. Gemini supplied dietary descriptions as literal dish names and inferred “vegan” from a dairy exclusion. The agent now separates these words from dish search while preserving explicit dietary constraints. The second run also exercised fallback after a provider failure. The final run used no fallback. The token totals apply only to the final evaluation.
+
+Reproduce the mocked SDK and quota checks with `npm run test:planner`. Use `npx tsx hinglish.test.ts` against a running server to exercise multi-turn ordering. The hosted deployment uses trial credits independently of Google API charges.
 
 ## Feature status and AI usage log
 
 - Implemented and locally exercised via the official MCP SDK and Edge — search, cart, confirmation, cancellation, group links, demo authentication, tool activity and mobile width. The UI streams activity events followed by the completed response.
-- Implemented with limited coverage — email signup, editable profiles, order history, SSE status, previous-order suggestions, time-based prompts, Hinglish keywords, browser dictation and read-aloud. Voice depends on browser permissions. MCP Inspector CLI verified all eight tools on loopback and public HTTPS and retrieved D0001 from R001. The remote SDK contract tests passed. An isolated Edge context completed login, chat, approval, map and cancellation on the live deployment. Run `npx tsx smoke.ts` with BASE_URL set to the live origin to reproduce. Gemini and live model costs remain unverified.
+- Implemented with limited coverage — email signup, editable profiles, order history, SSE status, previous-order suggestions, time-based prompts, Hinglish keywords, browser dictation and read-aloud. Voice depends on browser permissions. MCP Inspector CLI verified all eight tools on loopback and public HTTPS and retrieved D0001 from R001. The remote SDK contract tests passed. An isolated Edge context completed login, chat, approval, map and cancellation on the live deployment. Run `npx tsx smoke.ts` with BASE_URL set to the live origin to reproduce. Gemini was verified locally and on Railway with synthetic Hinglish input, quantity changes and refusal. The hosted browser smoke test passed again after enabling Gemini.
 - Codex assisted with planning, schema and API design, implementation, interface illustration, tests, debugging and documentation. Source data came from the supplied Twiggy Genie v1 archive. During evaluation the MCP client closed before preview promises settled. Awaiting the result before closing fixed that failure. A second issue combined restaurant and dish search terms across fields. Search now requires all query terms in one field.
 
 See [architecture and trade-offs](ARCHITECTURE.md).
