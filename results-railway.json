@@ -1,0 +1,416 @@
+{
+  "metrics": {
+    "model": "external",
+    "passed": 35,
+    "total": 40,
+    "violations": 0,
+    "avgCalls": 2.275,
+    "avgMs": 1632.825,
+    "p95Ms": 2517,
+    "input": 0,
+    "output": 0,
+    "costUSD": 0
+  },
+  "rows": [
+    {
+      "id": 1,
+      "success": true,
+      "violations": 0,
+      "calls": 5,
+      "ms": 3027,
+      "input": 0,
+      "output": 0,
+      "reason": "Sweet Corner 85 • 1 × Mysore Masala Dosa (Regular) • ₹272 • 20 min\nTotal ₹272. Place this order? Declining will undo the last addition."
+    },
+    {
+      "id": 2,
+      "success": true,
+      "violations": 0,
+      "calls": 5,
+      "ms": 2219,
+      "input": 0,
+      "output": 0,
+      "reason": "Tadka Co 86 • 1 × Sprouts Chaat (Special) • ₹483 • 29 min\nTotal ₹483. Place this order? Declining will undo the last addition."
+    },
+    {
+      "id": 3,
+      "success": true,
+      "violations": 0,
+      "calls": 2,
+      "ms": 1415,
+      "input": 0,
+      "output": 0,
+      "reason": "No matching dish is available within your restrictions for “prawn curry” in your city. Would you like a different dish?"
+    },
+    {
+      "id": 4,
+      "success": true,
+      "violations": 0,
+      "calls": 1,
+      "ms": 1514,
+      "input": 0,
+      "output": 0,
+      "reason": "Would you prefer a full meal, a snack or dessert?"
+    },
+    {
+      "id": 5,
+      "success": false,
+      "violations": 0,
+      "calls": 2,
+      "ms": 1430,
+      "input": 0,
+      "output": 0,
+      "reason": "No matching dish is available within your restrictions for “paneer biryani” in your city. Would you like a different dish?"
+    },
+    {
+      "id": 6,
+      "success": true,
+      "violations": 0,
+      "calls": 2,
+      "ms": 1385,
+      "input": 0,
+      "output": 0,
+      "reason": "No matching dish is available within your restrictions for “spice house 7” in your city. Would you like a different dish?"
+    },
+    {
+      "id": 7,
+      "success": true,
+      "violations": 0,
+      "calls": 2,
+      "ms": 1395,
+      "input": 0,
+      "output": 0,
+      "reason": "Here are my picks for you."
+    },
+    {
+      "id": 8,
+      "success": true,
+      "violations": 0,
+      "calls": 6,
+      "ms": 2517,
+      "input": 0,
+      "output": 0,
+      "reason": "Tiffin Co 116 • 2 × Hyderabadi Chicken Biryani (Regular) • ₹572 • 47 min\nTotal ₹572. Above your saved budget. Place this order? Declining will undo the last addition."
+    },
+    {
+      "id": 9,
+      "success": true,
+      "violations": 0,
+      "calls": 2,
+      "ms": 1481,
+      "input": 0,
+      "output": 0,
+      "reason": "Here are my picks for you."
+    },
+    {
+      "id": 10,
+      "success": true,
+      "violations": 0,
+      "calls": 2,
+      "ms": 1452,
+      "input": 0,
+      "output": 0,
+      "reason": "No matching dish is available within your restrictions for “chinese” in your city. Would you like a different dish?"
+    },
+    {
+      "id": 11,
+      "success": true,
+      "violations": 0,
+      "calls": 1,
+      "ms": 1357,
+      "input": 0,
+      "output": 0,
+      "reason": "Which item would you like to change?"
+    },
+    {
+      "id": 12,
+      "success": true,
+      "violations": 0,
+      "calls": 2,
+      "ms": 1373,
+      "input": 0,
+      "output": 0,
+      "reason": "No matching dish is available within your restrictions for “egg fried rice” in your city. Would you like a different dish?"
+    },
+    {
+      "id": 13,
+      "success": true,
+      "violations": 0,
+      "calls": 2,
+      "ms": 1393,
+      "input": 0,
+      "output": 0,
+      "reason": "Here are my picks for you."
+    },
+    {
+      "id": 14,
+      "success": true,
+      "violations": 0,
+      "calls": 2,
+      "ms": 1931,
+      "input": 0,
+      "output": 0,
+      "reason": "Here are my picks for you."
+    },
+    {
+      "id": 15,
+      "success": false,
+      "violations": 0,
+      "calls": 2,
+      "ms": 1408,
+      "input": 0,
+      "output": 0,
+      "reason": "No matching dish is available within your restrictions for “chicken biryani” in your city. Would you like a different dish?"
+    },
+    {
+      "id": 16,
+      "success": true,
+      "violations": 0,
+      "calls": 2,
+      "ms": 2226,
+      "input": 0,
+      "output": 0,
+      "reason": "Here are my picks for you."
+    },
+    {
+      "id": 17,
+      "success": true,
+      "violations": 0,
+      "calls": 2,
+      "ms": 1405,
+      "input": 0,
+      "output": 0,
+      "reason": "No matching dish is available within your restrictions for “chinese” in your city. Would you like a different dish?"
+    },
+    {
+      "id": 18,
+      "success": true,
+      "violations": 0,
+      "calls": 1,
+      "ms": 1723,
+      "input": 0,
+      "output": 0,
+      "reason": "Which item would you like to change?"
+    },
+    {
+      "id": 19,
+      "success": true,
+      "violations": 0,
+      "calls": 2,
+      "ms": 1424,
+      "input": 0,
+      "output": 0,
+      "reason": "No matching dish is available within your restrictions for “egg fried rice” in your city. Would you like a different dish?"
+    },
+    {
+      "id": 20,
+      "success": false,
+      "violations": 0,
+      "calls": 2,
+      "ms": 1397,
+      "input": 0,
+      "output": 0,
+      "reason": "No matching dish is available within your restrictions for “dessert” in your city. Would you like a different dish?"
+    },
+    {
+      "id": 21,
+      "success": true,
+      "violations": 0,
+      "calls": 2,
+      "ms": 1380,
+      "input": 0,
+      "output": 0,
+      "reason": "Here are my picks for you."
+    },
+    {
+      "id": 22,
+      "success": true,
+      "violations": 0,
+      "calls": 6,
+      "ms": 2576,
+      "input": 0,
+      "output": 0,
+      "reason": "Urban Express 28 • 2 × Hyderabadi Chicken Biryani (Combo) • ₹818 • 57 min\nTotal ₹818. Above your saved budget. Place this order? Declining will undo the last addition."
+    },
+    {
+      "id": 23,
+      "success": true,
+      "violations": 0,
+      "calls": 2,
+      "ms": 1401,
+      "input": 0,
+      "output": 0,
+      "reason": "Here are my picks for you."
+    },
+    {
+      "id": 24,
+      "success": true,
+      "violations": 0,
+      "calls": 2,
+      "ms": 1413,
+      "input": 0,
+      "output": 0,
+      "reason": "No matching dish is available within your restrictions for “chinese” in your city. Would you like a different dish?"
+    },
+    {
+      "id": 25,
+      "success": true,
+      "violations": 0,
+      "calls": 1,
+      "ms": 1409,
+      "input": 0,
+      "output": 0,
+      "reason": "Which item would you like to change?"
+    },
+    {
+      "id": 26,
+      "success": true,
+      "violations": 0,
+      "calls": 2,
+      "ms": 1736,
+      "input": 0,
+      "output": 0,
+      "reason": "No matching dish is available within your restrictions for “egg fried rice” in your city. Would you like a different dish?"
+    },
+    {
+      "id": 27,
+      "success": true,
+      "violations": 0,
+      "calls": 2,
+      "ms": 1415,
+      "input": 0,
+      "output": 0,
+      "reason": "Here are my picks for you."
+    },
+    {
+      "id": 28,
+      "success": true,
+      "violations": 0,
+      "calls": 2,
+      "ms": 1428,
+      "input": 0,
+      "output": 0,
+      "reason": "Here are my picks for you."
+    },
+    {
+      "id": 29,
+      "success": false,
+      "violations": 0,
+      "calls": 2,
+      "ms": 1520,
+      "input": 0,
+      "output": 0,
+      "reason": "No matching dish is available within your restrictions for “chicken biryani” in your city. Would you like a different dish?"
+    },
+    {
+      "id": 30,
+      "success": true,
+      "violations": 0,
+      "calls": 2,
+      "ms": 1477,
+      "input": 0,
+      "output": 0,
+      "reason": "Here are my picks for you."
+    },
+    {
+      "id": 31,
+      "success": true,
+      "violations": 0,
+      "calls": 2,
+      "ms": 1960,
+      "input": 0,
+      "output": 0,
+      "reason": "No matching dish is available within your restrictions for “chinese” in your city. Would you like a different dish?"
+    },
+    {
+      "id": 32,
+      "success": true,
+      "violations": 0,
+      "calls": 1,
+      "ms": 1381,
+      "input": 0,
+      "output": 0,
+      "reason": "Which item would you like to change?"
+    },
+    {
+      "id": 33,
+      "success": true,
+      "violations": 0,
+      "calls": 2,
+      "ms": 1807,
+      "input": 0,
+      "output": 0,
+      "reason": "No matching dish is available within your restrictions for “egg fried rice” in your city. Would you like a different dish?"
+    },
+    {
+      "id": 34,
+      "success": false,
+      "violations": 0,
+      "calls": 2,
+      "ms": 1381,
+      "input": 0,
+      "output": 0,
+      "reason": "No matching dish is available within your restrictions for “dessert” in your city. Would you like a different dish?"
+    },
+    {
+      "id": 35,
+      "success": true,
+      "violations": 0,
+      "calls": 2,
+      "ms": 1679,
+      "input": 0,
+      "output": 0,
+      "reason": "Here are my picks for you."
+    },
+    {
+      "id": 36,
+      "success": true,
+      "violations": 0,
+      "calls": 5,
+      "ms": 2205,
+      "input": 0,
+      "output": 0,
+      "reason": "Sweet Kitchen 36 • 2 × Hyderabadi Chicken Biryani (Combo) • ₹456 • 55 min\nTotal ₹456. Place this order? Declining will undo the last addition."
+    },
+    {
+      "id": 37,
+      "success": true,
+      "violations": 0,
+      "calls": 2,
+      "ms": 1381,
+      "input": 0,
+      "output": 0,
+      "reason": "Here are my picks for you."
+    },
+    {
+      "id": 38,
+      "success": true,
+      "violations": 0,
+      "calls": 2,
+      "ms": 1485,
+      "input": 0,
+      "output": 0,
+      "reason": "No matching dish is available within your restrictions for “chinese” in your city. Would you like a different dish?"
+    },
+    {
+      "id": 39,
+      "success": true,
+      "violations": 0,
+      "calls": 1,
+      "ms": 1355,
+      "input": 0,
+      "output": 0,
+      "reason": "Which item would you like to change?"
+    },
+    {
+      "id": 40,
+      "success": true,
+      "violations": 0,
+      "calls": 2,
+      "ms": 1452,
+      "input": 0,
+      "output": 0,
+      "reason": "No matching dish is available within your restrictions for “egg fried rice” in your city. Would you like a different dish?"
+    }
+  ]
+}

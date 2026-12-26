@@ -1,5 +1,17 @@
 # Twiggy Genie
 
+[Open the live demo](https://twiggy-web-production.up.railway.app) · [Health check](https://twiggy-web-production.up.railway.app/healthz) · [Architecture](ARCHITECTURE.md)
+
+Select **Try the demo** in a private browser. This trial deployment uses the local rules planner with PostgreSQL on Railway. Use synthetic addresses and accounts. Hosting availability depends on remaining trial credits.
+
+| Public interface | URL |
+|---|---|
+| Web app | https://twiggy-web-production.up.railway.app |
+| Token (POST) | https://twiggy-web-production.up.railway.app/api/eval/token |
+| MCP (Streamable HTTP) | https://twiggy-web-production.up.railway.app/mcp |
+
+For a quick demo try “order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian”. Review the total, approve and open **Track map**.
+
 Order from a catalogue of 120 restaurants and 3,000 dishes in six Indian cities. Use the web chat or connect a Streamable HTTP MCP client. All payments and deliveries are simulated.
 
 ## Quick start
@@ -26,7 +38,7 @@ Try “Spicy under ₹300”, select a dish, say “make it two”, then review 
 Copy .env.example to .env for overrides. Keep .env private.
 
 - Set GOOGLE_GENERATIVE_AI_API_KEY and GEMINI_MODEL to enable Gemini tool-based intent planning through the Vercel AI SDK. Only the request text goes to the planner. Without a key the app uses a limited keyword and rules planner. Both paths use the real MCP client. Set INPUT_USD_PER_MILLION and OUTPUT_USD_PER_MILLION to your applicable rates for cost estimates.
-- For a persistent web service, provision PostgreSQL, set DATABASE_URL and a random JWT_SECRET of at least 32 characters. Use a single Node instance with HTTPS, streaming enabled and the platform PORT. Build with `npm ci && npm run build`, release with `npm run migrate`, start with `npm start`. Railway configuration is included. No public application deployment has been verified.
+- For a persistent web service, provision PostgreSQL, set DATABASE_URL and a random JWT_SECRET of at least 32 characters. Use a single Node instance with HTTPS, streaming enabled and the platform PORT. Build with `npm ci && npm run build`, release with `npm run migrate`, start with `npm start`. Railway runs migrations via the npm prestart hook before seeding. The hosted service was deployed from an archive of tracked Git files. Pushing to GitHub alone does not update it.
 - After deployment, open a private window, use the demo, preview and confirm a dish, check tracking, then run the MCP test with BASE_URL set to the HTTPS origin. Use a dedicated test environment since the tests create simulated orders.
 
 ## MCP connection
@@ -78,12 +90,14 @@ Browser verification requires a production build and installed Edge. Set BROWSER
 | P95 | 68 ms |
 | Model cost | $0 (no model calls) |
 
-[Recorded report](results.json). The runner checks cart and recommendation labels, specified limits, clarification, pre-approval order state and expected checkout outcomes. It uses heuristics for refusals and clarifications. It does not grade conversational quality or prove universal safety. The injection scenario references an absent name, so test.ts also checks real R007 data. IDs 5, 15, 20, 29 and 34 had no qualifying exact match at an open restaurant. These stay failed. The high-value path has a separate seven-dosa test. No hosted-model results are claimed.
+**Public Railway run.** [Hosted results](results-railway.json) recorded 35/40, zero detected violations, 2.275 tool calls per intent, 1,633 ms average end-to-end latency and 2,517 ms P95. The local and hosted runs used the rules planner, with no LLM charges. Railway infrastructure consumes separate trial credits.
+
+[Local report](results.json). The runner checks cart and recommendation labels, specified limits, clarification, pre-approval order state and expected checkout outcomes. It uses heuristics for refusals and clarifications. It does not grade conversational quality or prove universal safety. The injection scenario references an absent name, so test.ts also checks real R007 data. IDs 5, 15, 20, 29 and 34 had no qualifying exact match at an open restaurant. These stay failed. The high-value path has a separate seven-dosa test. No hosted-model results are claimed.
 
 ## Feature status and AI usage log
 
 - Implemented and locally exercised via the official MCP SDK and Edge — search, cart, confirmation, cancellation, group links, demo authentication, tool activity and mobile width. The UI streams activity events followed by the completed response.
-- Implemented with limited coverage — email signup, editable profiles, order history, SSE status, previous-order suggestions, time-based prompts, Hinglish keywords, browser dictation and read-aloud. Voice depends on browser permissions. MCP Inspector CLI verified all eight tools over loopback and retrieved D0001 from R001. The Gemini path, public hosting and live model costs still require verification.
+- Implemented with limited coverage — email signup, editable profiles, order history, SSE status, previous-order suggestions, time-based prompts, Hinglish keywords, browser dictation and read-aloud. Voice depends on browser permissions. MCP Inspector CLI verified all eight tools on loopback and public HTTPS and retrieved D0001 from R001. The remote SDK contract tests passed. An isolated Edge context completed login, chat, approval, map and cancellation on the live deployment. Run `npx tsx smoke.ts` with BASE_URL set to the live origin to reproduce. Gemini and live model costs remain unverified.
 - Codex assisted with planning, schema and API design, implementation, interface illustration, tests, debugging and documentation. Source data came from the supplied Twiggy Genie v1 archive. During evaluation the MCP client closed before preview promises settled. Awaiting the result before closing fixed that failure. A second issue combined restaurant and dish search terms across fields. Search now requires all query terms in one field.
 
 See [architecture and trade-offs](ARCHITECTURE.md).
