@@ -438,3 +438,14 @@ select {
     font-size: 13px;
   }
 }
+.dishList {
+  max-height: 48dvh;
+  overflow: auto;
+  margin: 12px 0;
+}
+.option button {
+  flex-shrink: 0;
+}
+.dishList + .primary {
+  width: 100%;
+}

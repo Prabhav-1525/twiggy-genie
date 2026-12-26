@@ -9,8 +9,18 @@ page.on("pageerror", (e) => console.warn(e.message));
 try {
   await page.goto(process.env.BASE_URL || "http://127.0.0.1:3000");
   await page.getByText("Try the demo").click();
-  await page.getByText("Spicy under ₹300").click();
+  await page.getByLabel("Message Genie").fill("South Indian");
+  await page.getByLabel("Message Genie").press("Enter");
   await page.getByRole("button", { name: "Add", exact: true }).first().click();
+  await page.getByText("Add more dishes", { exact: true }).click();
+  await page
+    .locator(".dishList")
+    .getByRole("button", { name: "Add", exact: true })
+    .first()
+    .click();
+  await page.getByText(/View cart · 2 dishes/).click();
+  assert.equal(await page.locator(".modal .item").count(), 2);
+  await page.locator(".modal button").first().click();
   await page.getByText("Group cart ↗").click();
   const url = await page.locator(".modal input").inputValue();
   const friend = await browser.newPage();

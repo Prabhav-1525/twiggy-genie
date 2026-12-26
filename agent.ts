@@ -149,11 +149,15 @@ export async function chat(
       return say("What would you like to eat?");
     }
     let q: any = parse(t);
+    const menuRequest = t === "show menu" || t === "add more dishes";
+    const selected = t.match(/^add dish (d\d+)$/i);
     const pick = t.match(
       /^(?:add |choose |the |order )?(first|second|third|option \d+)(?: one)?$/,
     );
     if (
       process.env.GOOGLE_GENERATIVE_AI_API_KEY &&
+      !menuRequest &&
+      !selected &&
       !pick &&
       !/^(preview|track|cancel order|make it|swap|remove)/.test(t)
     ) {
@@ -223,6 +227,38 @@ export async function chat(
     if (q.max_price) s.limit = q.max_price;
     if (q.max_eta) s.eta = q.max_eta;
     const rules = { diet: s.diet, allergens: s.allergens, max_total: s.limit };
+    if (menuRequest) {
+      if (!last) return say("Choose a dish first to browse its restaurant.");
+      const { dishes } = await invoke("get_menu", {
+        restaurant_id: last.restaurant_id,
+        diet: s.diet,
+        allergens: s.allergens,
+        max_eta: s.eta,
+      });
+      s.menu = dishes;
+      return emit({ menu: dishes, limit: s.limit });
+    }
+    if (selected) {
+      const id = selected[1].toUpperCase();
+      const dish = [...s.options, ...(s.menu || [])].find((d) => d.id === id);
+      if (!dish) return say("Please refresh your recommendations.");
+      if (last && dish.restaurant_id !== last.restaurant_id)
+        return say(
+          "Each order is from one restaurant. Open Add more dishes for this restaurant’s menu.",
+        );
+      if (s.limit && current.total + dish.price > s.limit)
+        return say(
+          "That would exceed your ₹" +
+            s.limit +
+            " limit. Choose a cheaper dish or tell me a new budget.",
+        );
+      const cart = await invoke("add_to_cart", {
+        ...rules,
+        dish_id: id,
+        quantity: 1,
+      });
+      return emit({ cart, limit: s.limit });
+    }
     async function add(
       d: any,
       action = "add",

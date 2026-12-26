@@ -125,6 +125,48 @@ export default function Page() {
   const [group, G] = useState(""),
     [shared, S] = useState<any>();
   const end = useRef<HTMLDivElement>(null);
+  const [menu, setMenu] = useState<any[]>([]);
+  const [limit, setLimit] = useState<number>();
+  async function choose(dish?: any) {
+    if (busy) return;
+    B(true);
+    E("");
+    try {
+      await stream(
+        "chat",
+        { message: dish ? "add dish " + dish.id : "show menu" },
+        (event) => {
+          if (event.text) E(event.text);
+          if (event.menu) {
+            setMenu(event.menu);
+            setLimit(event.limit);
+            D("Add more dishes");
+          }
+          if (event.cart) {
+            C(event.cart);
+            setLimit(event.limit);
+          }
+        },
+      );
+      M((old) => old.map((x) => ({ ...x, confirm: false })));
+    } catch (e: any) {
+      E(e.message);
+    } finally {
+      B(false);
+    }
+  }
+  function addButton(d: any) {
+    const existing = cart.items.find((i: any) => i.id === d.id);
+    const other =
+      cart.items.length && cart.items[0].restaurant_id !== d.restaurant_id;
+    if (other) return <small>Separate order</small>;
+    return (
+      <button disabled={busy} onClick={() => choose(d)}>
+        <Plus />
+        {existing ? existing.quantity + " in cart" : "Add"}
+      </button>
+    );
+  }
   async function api(
     path: string,
     body?: any,
@@ -429,6 +471,10 @@ export default function Page() {
         </div>
       ) : (
         <>
+          <button disabled={busy} onClick={() => choose()}>
+            <Plus />
+            Add more dishes
+          </button>
           {cart.items.map((i: any) => (
             <div className="item" key={i.id}>
               <b>{i.name}</b>
@@ -637,14 +683,26 @@ export default function Page() {
                           {o.veg_type} · Spice {o.spice_level}/5 · ₹{o.price}
                         </small>
                       </div>
-                      {i === msgs.length - 1 && (
-                        <button onClick={() => send("option " + (j + 1))}>
-                          <Plus />
-                          Add
-                        </button>
-                      )}
+                      {i === msgs.length - 1 && addButton(o)}
                     </div>
                   ))}
+                  {i === msgs.length - 1 &&
+                    cart.items.length > 0 &&
+                    (m.options || m.confirm) && (
+                      <div className="chips">
+                        <button disabled={busy} onClick={() => choose()}>
+                          More from {cart.items[0].restaurant}
+                        </button>
+                        {!m.confirm && (
+                          <button
+                            disabled={busy}
+                            onClick={() => send("Preview order")}
+                          >
+                            Review ₹{cart.total}
+                          </button>
+                        )}
+                      </div>
+                    )}
                   {m.confirm && i === msgs.length - 1 && (
                     <div className="chips">
                       <button className="primary" onClick={() => send("Yes")}>
@@ -714,7 +772,47 @@ export default function Page() {
               </button>
             </div>
             {warning}
-            {modal === "Group cart" ? (
+            {modal === "Add more dishes" ? (
+              <>
+                <b>{cart.items[0]?.restaurant}</b>
+                <small>
+                  One restaurant per order. Add as many dishes as you like.
+                </small>
+                {limit && (
+                  <p>
+                    ₹{Math.max(0, limit - cart.total)} left of your ₹{limit}{" "}
+                    limit
+                  </p>
+                )}
+                <div className="dishList">
+                  {menu.map((d) => (
+                    <div className="option" key={d.id}>
+                      <div>
+                        <b>{d.name}</b>
+                        <small>
+                          ₹{d.price} · {d.eta} min · Spice {d.spice_level}/5
+                        </small>
+                      </div>
+                      {limit && cart.total + d.price > limit ? (
+                        <small>Over limit</small>
+                      ) : (
+                        addButton(d)
+                      )}
+                    </div>
+                  ))}
+                </div>
+                <button
+                  className="primary"
+                  disabled={busy}
+                  onClick={() => {
+                    D("Cart");
+                    E("");
+                  }}
+                >
+                  View cart · {cart.items.length} dishes · ₹{cart.total}
+                </button>
+              </>
+            ) : modal === "Group cart" ? (
               <>
                 <p>
                   Share this link with friends in your city. Anyone with it can
