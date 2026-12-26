@@ -76,3 +76,9 @@ Orders snapshot pickup, destination, city and address label inside the existing 
 ## Gemini request handling
 
 Only the user message goes to Gemini for the plan tool. Repeated text can reuse an in-memory interpretation for 15 minutes across profiles (up to 128 entries, expired entries ignored). User-specific data, dish results, budgets and confirmations are reevaluated per request. The agent sends at most one new model request per 6.1 seconds per instance, with no SDK retries. A 429 pauses calls for 15 minutes and other provider errors for one minute. During cooldown the built-in parser handles new requests. This can reduce language coverage. The server does not upgrade billing or select another provider. The project owner controls the Google billing tier.
+
+## Checkout and streaming
+
+The agent checks newly stated constraints before offering a preview. The commerce layer validates the cart again within the database transaction at preview and placement. A conditional reply or an ambiguous edit needs clarification before checkout. The UI consumes newline-delimited JSON events for tool progress, response chunks and the final structured result. Text chunks come from the application after planning. The model does not stream checkout decisions.
+
+The planner can wait briefly for a free request slot. Longer waits use the local parser to keep interactive requests moving. The evaluation report records the path taken for each case.

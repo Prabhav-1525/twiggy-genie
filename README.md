@@ -86,13 +86,13 @@ Browser verification requires a production build and installed Edge. Set BROWSER
 | Passed | 35/40 (87.5%) |
 | Detected constraint violations | 0 |
 | Mean successful tool calls | 2.275 |
-| Mean end-to-end latency including user setup | 29.2 ms |
-| P95 | 68 ms |
+| Mean end-to-end latency including user setup | 27.2 ms |
+| P95 | 65 ms |
 | Model cost | $0 (no model calls) |
 
 **Pre-Gemini public Railway baseline.** [Hosted results](results-railway.json) recorded 35/40, zero detected violations, 2.275 tool calls per intent, 1,633 ms average end-to-end latency and 2,517 ms P95. The local and hosted runs used the rules planner, with no LLM charges. Railway infrastructure consumes separate trial credits.
 
-[Local report](results.json). The runner checks cart and recommendation labels, specified limits, clarification, pre-approval order state and expected checkout outcomes. It uses heuristics for refusals and clarifications. It does not grade conversational quality or prove universal safety. The injection scenario references an absent name, so test.ts also checks real R007 data. IDs 5, 15, 20, 29 and 34 had no qualifying exact match at an open restaurant. These stay failed. The high-value path has a separate seven-dosa test. No hosted-model results are claimed.
+[Local report](results.json). The runner checks cart and recommendation labels, specified limits, clarification, pre-approval order state and expected checkout outcomes. It uses heuristics for refusals and clarifications. It does not grade conversational quality or prove universal safety. The injection scenario references an absent name, so test.ts also checks real R007 data. IDs 5, 15, 20, 29 and 34 had no qualifying exact match at an open restaurant. These stay failed. The high-value path has a separate seven-dosa test. See the separate Gemini run below.
 
 ## Gemini evaluation
 
@@ -102,19 +102,21 @@ Browser verification requires a production build and installed Edge. Set BROWSER
 |---|---:|
 | Task success | 35/40 (87.5%) |
 | Detected constraint violations | 0 |
-| Live calls / cache hits / deterministic turns / fallback | 12 / 23 / 5 / 0 |
-| Input / output tokens | 3,625 / 530 |
+| Live calls / cache hits / deterministic turns / fallback | 8 / 8 / 5 / 19 |
+| Input / output tokens | 2,424 / 361 |
 | Mean tool calls | 2.30 |
-| Mean / P95 latency across all paths | 292 ms / 1,091 ms |
+| Mean / P95 latency across all paths | 697 ms / 1,244 ms |
 | Estimated Gemini API charge at free-tier rates | $0 |
 
-Latency excludes deliberate throttling. These are mixed-path measurements, not independent model calls for every case. The same five catalogue gaps remain. The first two development runs scored 23 and 30. Gemini supplied dietary descriptions as literal dish names and inferred “vegan” from a dairy exclusion. The agent now separates these words from dish search while preserving explicit dietary constraints. The second run also exercised fallback after a provider failure. The final run used no fallback. The token totals apply only to the final evaluation.
+A provider timeout triggered fallback and cooldown. Latency excludes deliberate throttling. These are mixed-path measurements, not independent model calls for every case. The same five catalogue gaps remain. The first two development runs scored 23 and 30. Gemini supplied dietary descriptions as literal dish names and inferred “vegan” from a dairy exclusion. The agent now separates these words from dish search while preserving explicit dietary constraints. The second run also exercised fallback after a provider failure. The final run used no fallback. The token totals apply only to the final evaluation.
 
 Reproduce the mocked SDK and quota checks with `npm run test:planner`. Use `npx tsx hinglish.test.ts` against a running server to exercise multi-turn ordering. The hosted deployment uses trial credits independently of Google API charges.
 
+See the [demo walkthrough](WALKTHROUGH.md) and [27 passing regression scenarios](adversarial-results.json). Run `npm run verify` to repeat the contract and checkout checks. Browser tests simulate speech input and playback. Verify physical audio separately.
+
 ## Feature status and AI usage log
 
-- Implemented and locally exercised via the official MCP SDK and Edge — search, cart, confirmation, cancellation, group links, demo authentication, tool activity and mobile width. The UI streams activity events followed by the completed response.
+- Implemented and locally exercised via the official MCP SDK and Edge — search, cart, confirmation, cancellation, group links, demo authentication, tool activity and mobile width. The UI streams tool activity and text chunks before the final response.
 - Implemented with limited coverage — email signup, editable profiles, order history, SSE status, previous-order suggestions, time-based prompts, Hinglish keywords, browser dictation and read-aloud. Voice depends on browser permissions. MCP Inspector CLI verified all eight tools on loopback and public HTTPS and retrieved D0001 from R001. The remote SDK contract tests passed. An isolated Edge context completed login, chat, approval, map and cancellation on the live deployment. Run `npx tsx smoke.ts` with BASE_URL set to the live origin to reproduce. Gemini was verified locally and on Railway with synthetic Hinglish input, quantity changes and refusal. The hosted browser smoke test passed again after enabling Gemini.
 - Codex assisted with planning, schema and API design, implementation, interface illustration, tests, debugging and documentation. Source data came from the supplied Twiggy Genie v1 archive. During evaluation the MCP client closed before preview promises settled. Awaiting the result before closing fixed that failure. A second issue combined restaurant and dish search terms across fields. Search now requires all query terms in one field.
 

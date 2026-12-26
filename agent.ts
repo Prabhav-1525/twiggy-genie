@@ -394,6 +394,7 @@ export async function chat(
       !menuRequest &&
       !selected &&
       !pick &&
+      !(q.query && t === "add " + q.query.toLowerCase()) &&
       !/^(preview|track|cancel order|make it|swap|remove)/.test(t)
     ) {
       const v = await planRequest(message, emit);

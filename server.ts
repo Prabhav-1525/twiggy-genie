@@ -394,6 +394,11 @@ if (process.argv.includes("--verify")) {
 }
 
 if (process.argv.includes("--browser")) {
-  await import("./browser");
+  try {
+    await import("./browser");
+  } catch (error) {
+    console.error(error);
+    process.exit(1);
+  }
   process.exit(0);
 }

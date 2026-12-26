@@ -373,6 +373,7 @@ export default function Page() {
           F([...tools]);
         }
         if (d.text) {
+          setPartial("");
           M((old) => [...old, { ...d, tools, planner }]);
           if (d.order) L(d.order.orders || [d.order]);
         }
