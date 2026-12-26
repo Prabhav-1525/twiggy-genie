@@ -133,6 +133,7 @@ export default function Page() {
     [shared, S] = useState<any>();
   const [mapped, setMapped] = useState<any>();
   const [pin, setPin] = useState<Point>();
+  const [address, setAddress] = useState("");
   const [pinCity, setPinCity] = useState("");
   const [picker, setPicker] = useState(false);
   function openMap(o?: any) {
@@ -141,6 +142,7 @@ export default function Page() {
   }
   useEffect(() => {
     if (modal === "Preferences" || modal === "Create account") {
+      setAddress(p.address);
       setPinCity(p.city);
       setPin(p.lat != null && p.lng != null ? [p.lat, p.lng] : undefined);
       setPicker(false);
@@ -475,6 +477,7 @@ export default function Page() {
                 name="city"
                 defaultValue={p.city}
                 onChange={(e) => {
+                  setAddress("City centre");
                   setPinCity(e.target.value);
                   setPin(undefined);
                   setPicker(false);
@@ -496,7 +499,13 @@ export default function Page() {
           </div>
           <label>
             Delivery address
-            <input name="address" defaultValue={p.address} required />
+            <input
+              name="address"
+              value={address}
+              maxLength={300}
+              onChange={(e) => setAddress(e.target.value)}
+              required
+            />
           </label>
           <div>
             <button type="button" onClick={() => setPicker(!picker)}>
@@ -506,12 +515,19 @@ export default function Page() {
             <small>
               {pin
                 ? pin.map((n) => n.toFixed(4)).join(", ")
-                : "City centre pin · Address text is a label only"}
+                : "City centre pin · Open the map to search by address"}
             </small>
             {picker && pinCity && (
               <>
                 <small>Tap or drag within 20 km of the city centre.</small>
-                <PinPicker city={pinCity} coords={pin} onChange={setPin} />
+                <PinPicker
+                  key={pinCity}
+                  city={pinCity}
+                  coords={pin}
+                  onChange={setPin}
+                  onAddress={setAddress}
+                  initialQuery={address === "City centre" ? "" : address}
+                />
               </>
             )}
             {pin && (
@@ -519,6 +535,7 @@ export default function Page() {
                 type="button"
                 onClick={() => {
                   setPin(undefined);
+                  setAddress("City centre");
                   setPicker(false);
                 }}
               >

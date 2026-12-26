@@ -387,16 +387,108 @@ export default function DeliveryMap({
   );
 }
 
+type Match = { label: string; point: Point };
 export function PinPicker({
+  initialQuery,
+  onAddress,
   city,
   coords,
   onChange,
 }: {
   city: string;
+  initialQuery: string;
+  onAddress: (label: string) => void;
   coords?: Point;
   onChange: (p: Point) => void;
 }) {
   const root = useRef<HTMLDivElement>(null);
+  const target = useRef<{ map: L.Map; marker: L.Marker } | null>(null);
+  const active = useRef<AbortController | null>(null);
+  const [query, setQuery] = useState(initialQuery);
+  const [results, setResults] = useState<Match[]>([]);
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  function resetSearch() {
+    active.current?.abort();
+    setResults([]);
+    setMessage("");
+    setBusy(false);
+  }
+  function select(result: Match) {
+    const { point, label } = result;
+    target.current?.marker.setLatLng(point);
+    target.current?.map.setView(point, 16, { animate: false });
+    onChange(point);
+    onAddress(label);
+    setQuery(label);
+    setMessage("Pin moved to " + label + ". Check the location before saving.");
+  }
+  async function search() {
+    if (busy || !query.trim()) return;
+    resetSearch();
+    const controller = new AbortController();
+    active.current = controller;
+    setBusy(true);
+    const [lat, lon] = cities[city];
+    const params = new URLSearchParams({
+      q: query.trim(),
+      lat: String(lat),
+      lon: String(lon),
+      bbox: [lon - 0.22, lat - 0.19, lon + 0.22, lat + 0.19].join(","),
+      limit: "10",
+      lang: "en",
+    });
+    try {
+      const res = await fetch("https://photon.komoot.io/api/?" + params, {
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(9000)]),
+        credentials: "omit",
+        referrerPolicy: "no-referrer",
+      });
+      if (!res.ok) throw Error();
+      const data = await res.json();
+      if (controller.signal.aborted) return;
+      const found: Match[] = [];
+      for (const feature of data.features) {
+        const [lng, latitude] = feature.geometry.coordinates;
+        if (!Number.isFinite(lng) || !Number.isFinite(latitude)) continue;
+        const point: Point = [latitude, lng];
+        if (L.latLng(point).distanceTo(cities[city]) > 20000) continue;
+        const p = feature.properties;
+        const label = Array.from(
+          new Set(
+            [
+              p.name,
+              [p.housenumber, p.street].filter(Boolean).join(" "),
+              p.locality,
+              p.district,
+              p.city || city,
+              p.postcode,
+            ].filter(Boolean),
+          ),
+        )
+          .join(", ")
+          .slice(0, 300);
+        if (!found.some((item) => item.label === label))
+          found.push({ point, label });
+        if (found.length === 4) break;
+      }
+      if (!found.length) {
+        setMessage(
+          "No nearby matches in " +
+            city +
+            ". Try a street or landmark, or move the pin.",
+        );
+        return;
+      }
+      select(found[0]);
+      setResults(found);
+    } catch {
+      if (!controller.signal.aborted)
+        setMessage("Search unavailable. Try again or move the pin on the map.");
+    } finally {
+      if (!controller.signal.aborted) setBusy(false);
+    }
+  }
   useEffect(() => {
     const map = L.map(root.current!, { scrollWheelZoom: false }).setView(
       coords || cities[city],
@@ -411,10 +503,19 @@ export function PinPicker({
       icon: L.divIcon({ className: "destinationPin", iconSize: [20, 20] }),
       draggable: true,
     }).addTo(map);
+    target.current = { map, marker };
+    let targetPoint = marker.getLatLng();
+    marker.on("dragstart", () => {
+      targetPoint = marker.getLatLng();
+    });
+    map.on("preclick", () => {
+      targetPoint = marker.getLatLng();
+    });
     function place(p: L.LatLng) {
+      resetSearch();
       if (p.distanceTo(cities[city]) > 20000) {
-        marker.setLatLng(cities[city]);
-        onChange(cities[city]);
+        marker.setLatLng(targetPoint);
+        setMessage("Choose a pin within 20 km of " + city + ".");
         return;
       }
       marker.setLatLng(p);
@@ -423,8 +524,61 @@ export function PinPicker({
     map.on("click", (e) => place(e.latlng));
     marker.on("dragend", () => place(marker.getLatLng()));
     return () => {
+      active.current?.abort();
+      target.current = null;
       map.remove();
     };
   }, [city]);
-  return <div className="pinPicker" ref={root} />;
+  return (
+    <>
+      <div className="addressSearch">
+        <input
+          type="search"
+          aria-label="Search delivery location"
+          autoComplete="off"
+          maxLength={200}
+          placeholder={"Address or landmark in " + city}
+          value={query}
+          onChange={(e) => {
+            resetSearch();
+            setQuery(e.target.value);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              search();
+            }
+          }}
+        />
+        <button
+          type="button"
+          className="primary"
+          disabled={busy || !query.trim()}
+          onClick={search}
+        >
+          {busy ? "Finding…" : "Search"}
+        </button>
+      </div>
+      <small>
+        Search sends your query to Photon. Leave out flat numbers and private
+        details.
+      </small>
+      <small role="status" className="searchStatus">
+        {message}
+      </small>
+      <div className="pinPicker" ref={root} />
+      {results.length > 1 && (
+        <div className="addressResults">
+          <small>Choose a different match</small>
+          {results
+            .filter((r) => r.label !== query)
+            .map((r) => (
+              <button key={r.label} type="button" onClick={() => select(r)}>
+                {r.label}
+              </button>
+            ))}
+        </div>
+      )}
+    </>
+  );
 }

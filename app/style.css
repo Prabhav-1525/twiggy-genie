@@ -557,3 +557,34 @@ article p {
     flex-wrap: wrap;
   }
 }
+.addressSearch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0;
+}
+.modal .addressSearch input[type="search"] {
+  min-width: 0;
+  margin: 0;
+  height: 44px;
+}
+.addressSearch .primary {
+  height: 44px;
+  padding: 0 15px;
+}
+.searchStatus:not(:empty) {
+  margin-top: 8px;
+  color: #774320;
+  font-weight: 600;
+}
+.addressResults {
+  max-height: 132px;
+  overflow: auto;
+  margin: 10px 0;
+}
+.addressResults button {
+  width: 100%;
+  text-align: left;
+  font-size: 13px;
+  border-bottom: 1px solid #eee;
+}
